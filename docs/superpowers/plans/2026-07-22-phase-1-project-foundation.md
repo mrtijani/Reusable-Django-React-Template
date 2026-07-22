@@ -131,7 +131,7 @@ website/src/layouts/Base.astro
 **Files:**
 - Modify: `.gitignore`
 - Create: `.env.example`
-- Create: `docs/superpowers/plans/.gitkeep` (only if the directory is otherwise empty)
+- Create: `compose.yaml` (postgres and redis only; Task 9 adds the application services)
 
 **Interfaces:**
 - Consumes: nothing (first task).
@@ -240,11 +240,71 @@ cp .env.example .env && git status --short
 Expected: `.env.example` and `.gitignore` appear as changes; `.env` does **not** appear.
 If `.env` appears, `.gitignore` is wrong — fix before continuing.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 4: Create `compose.yaml` with the infrastructure services**
+
+Only `postgres` and `redis` for now. Task 9 replaces this file with the full version once
+the backend image exists. They land here because Task 4's database probe test needs a live
+PostgreSQL, five tasks before the application services are containerised.
+
+```yaml
+name: project-template
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      # -d and -U make this fail correctly when the role or database is wrong,
+      # rather than reporting healthy against the default postgres database.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:8-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+```
+
+- [ ] **Step 5: Verify both services start healthy**
 
 ```bash
-git add .gitignore .env.example
-git commit -m "chore: add environment contract and gitignore"
+docker compose config --quiet
+docker compose up -d
+docker compose ps
+```
+
+Expected: `postgres` and `redis` both report `healthy`.
+
+**Important for later tasks:** `POSTGRES_HOST=postgres` in `.env` resolves only inside the
+Docker network. When running `pytest` on the host (Tasks 2–8), override it:
+
+```bash
+POSTGRES_HOST=localhost uv run pytest
+```
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add .gitignore .env.example compose.yaml
+git commit -m "chore: add environment contract, gitignore, and infrastructure services"
 ```
 
 ---
@@ -1581,14 +1641,18 @@ git commit -m "feat: add Celery application with demo and scheduled heartbeat ta
 ### Task 9: Compose — PostgreSQL, Redis, backend, worker, beat
 
 **Files:**
-- Create: `compose.yaml`
+- Modify: `compose.yaml` (replace the Task 1 version with the full file below)
 
 **Interfaces:**
-- Consumes: `.env` (from `.env.example`, Task 1), `backend/Dockerfile` (Task 7).
+- Consumes: `.env` (from `.env.example`, Task 1), `compose.yaml` with postgres and redis
+  (Task 1), `backend/Dockerfile` (Task 7).
 - Produces: the `postgres`, `redis`, `backend`, `celery-worker`, and `celery-beat` services.
   Task 12 appends `frontend` and `website`.
 
-- [ ] **Step 1: Create `compose.yaml`**
+- [ ] **Step 1: Replace `compose.yaml` with the full version**
+
+The `postgres` and `redis` definitions are unchanged from Task 1; this adds the
+`x-backend-env` anchor and the three application services.
 
 ```yaml
 name: project-template
