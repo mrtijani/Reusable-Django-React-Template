@@ -134,6 +134,13 @@ services:
   website:
     build:
       context: ./website
+    # Astro writes .astro/dev.json as a lock naming the dev-server PID. It lives
+    # in the bind-mounted source, so it survives the container that wrote it and
+    # blocks the next start with "Another astro dev server is already running".
+    # In a container the lock is always stale, so clear it first. Do NOT use
+    # `astro dev --force` instead: PIDs collide across container lifecycles, so
+    # Astro reads the recorded PID, finds it live (itself), and kills itself.
+    command: sh -c "rm -f .astro/dev.json && pnpm dev"
     environment:
       PUBLIC_APP_URL: ${PUBLIC_APP_URL}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL}

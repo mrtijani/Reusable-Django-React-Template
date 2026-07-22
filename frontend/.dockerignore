@@ -4,3 +4,7 @@ dist/
 playwright-report/
 test-results/
 .git/
+
+# Never bake secrets into the image. COPY . /app would otherwise pick these up.
+.env
+.env.*

@@ -7,7 +7,7 @@ ENV PNPM_HOME=/pnpm \
     PATH="/pnpm:$PATH"
 # node:26-slim no longer bundles corepack (removed from Node 25+); install it
 # explicitly before enabling.
-RUN npm install -g corepack@latest && corepack enable
+RUN npm install -g corepack@0.33.0 && corepack enable
 
 WORKDIR /app
 

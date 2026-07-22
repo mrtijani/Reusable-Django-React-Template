@@ -2471,6 +2471,10 @@ dist/
 playwright-report/
 test-results/
 .git/
+
+# Never bake secrets into the image. COPY . /app would otherwise pick these up.
+.env
+.env.*
 ```
 
 - [ ] **Step 2: Create `frontend/Dockerfile`**
@@ -2483,11 +2487,12 @@ FROM node:26-slim
 # support Alpine.
 ENV PNPM_HOME=/pnpm \
     PATH="/pnpm:$PATH"
-RUN corepack enable
+# node:26-slim no longer bundles corepack. Pinned, like every other tool here.
+RUN npm install -g corepack@0.33.0 && corepack enable
 
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
@@ -2506,11 +2511,12 @@ FROM node:26-slim
 
 ENV PNPM_HOME=/pnpm \
     PATH="/pnpm:$PATH"
-RUN corepack enable
+# node:26-slim no longer bundles corepack. Pinned, like every other tool here.
+RUN npm install -g corepack@0.33.0 && corepack enable
 
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
@@ -2544,6 +2550,13 @@ Insert immediately before the top-level `volumes:` key:
   website:
     build:
       context: ./website
+    # Astro writes .astro/dev.json as a lock naming the dev-server PID. It lives
+    # in the bind-mounted source, so it survives the container that wrote it and
+    # blocks the next start with "Another astro dev server is already running".
+    # In a container the lock is always stale, so clear it first. Do NOT use
+    # `astro dev --force` instead: PIDs collide across container lifecycles, so
+    # Astro reads the recorded PID, finds it live (itself), and kills itself.
+    command: sh -c "rm -f .astro/dev.json && pnpm dev"
     environment:
       PUBLIC_APP_URL: ${PUBLIC_APP_URL}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL}
