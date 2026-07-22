@@ -120,6 +120,11 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "api.v1.errors.api_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": ["api.v1.authentication.CookieJWTAuthentication"],
+    # Default-deny: a view that forgets permission_classes must fail closed, not
+    # open. Every view that needs to be reachable anonymously (health check,
+    # auth endpoints, the OpenAPI schema/docs views) declares AllowAny
+    # explicitly rather than relying on this default.
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     # No DEFAULT_THROTTLE_CLASSES: throttling is opted into per view, because a
     # blanket throttle on every endpoint is the kind of default that gets
     # removed wholesale the first time it inconveniences someone.
