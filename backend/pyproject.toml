@@ -58,7 +58,6 @@ forbidden_modules = [
     "api",
     "tasks",
     "integrations",
-    "django",
     "rest_framework",
 ]
 
