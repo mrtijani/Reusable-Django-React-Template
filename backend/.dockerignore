@@ -5,3 +5,8 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .git/
+
+# Never bake secrets into the image. COPY . /app would otherwise pick these up.
+# .env.example is at the repo root, not here, so nothing needs re-including.
+.env
+.env.*
