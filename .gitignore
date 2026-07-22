@@ -20,6 +20,10 @@ dist/
 .astro/
 *.tsbuildinfo
 
+# Celery beat runtime state (binary, rewritten on every run)
+celerybeat-schedule*
+celerybeat.pid
+
 # Playwright
 playwright-report/
 test-results/
