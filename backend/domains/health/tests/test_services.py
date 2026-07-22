@@ -4,14 +4,16 @@ These tests use fakes and touch no infrastructure, which is the point of the
 dependency-injection design.
 """
 
+from collections.abc import Callable
+
 from domains.health.services import HealthReport, check_system_health
 
 
-def _always(value: bool):
+def _always(value: bool) -> Callable[[], bool]:
     return lambda: value
 
 
-def _raises():
+def _raises() -> Callable[[], bool]:
     def probe() -> bool:
         raise ConnectionError("unreachable")
 

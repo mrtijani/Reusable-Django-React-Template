@@ -7,7 +7,6 @@ convenient import at a time.
 
 import ast
 import subprocess
-import sys
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
@@ -25,8 +24,7 @@ def test_import_contracts_hold() -> None:
         text=True,
     )
     assert result.returncode == 0, (
-        "Architectural import contracts are broken.\n\n"
-        f"{result.stdout}\n{result.stderr}"
+        f"Architectural import contracts are broken.\n\n{result.stdout}\n{result.stderr}"
     )
 
 

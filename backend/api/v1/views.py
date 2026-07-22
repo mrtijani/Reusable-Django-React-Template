@@ -38,7 +38,5 @@ class HealthView(APIView):
                 },
             }
         ).data
-        http_status = (
-            status.HTTP_200_OK if report.healthy else status.HTTP_503_SERVICE_UNAVAILABLE
-        )
+        http_status = status.HTTP_200_OK if report.healthy else status.HTTP_503_SERVICE_UNAVAILABLE
         return Response(payload, status=http_status)

@@ -57,8 +57,12 @@ def _task_module_names() -> list[str]:
 
 # related_name=None tells Celery to import exactly the dotted module names
 # returned by _task_module_names() rather than looking for a submodule named
-# `related_name` inside each of them.
-app.autodiscover_tasks(_task_module_names, related_name=None)
+# `related_name` inside each of them. celery-types (the third-party stub
+# package) types `related_name` as `str`, not `str | None`, even though
+# Celery's real implementation explicitly supports and documents `None`
+# here (see tasks/tests/test_discovery.py, which exercises this at runtime) —
+# a stub-accuracy gap, not a bug in this call.
+app.autodiscover_tasks(_task_module_names, related_name=None)  # type: ignore[arg-type]
 
 app.conf.beat_schedule = {
     "heartbeat-every-minute": {

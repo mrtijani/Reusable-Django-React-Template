@@ -28,9 +28,7 @@ class MissingSecretError(RuntimeError):
 
 def _require_secrets() -> None:
     missing = [
-        name
-        for name in REQUIRED_SECRETS
-        if os.environ.get(name, "").strip() in _INSECURE_DEFAULTS
+        name for name in REQUIRED_SECRETS if os.environ.get(name, "").strip() in _INSECURE_DEFAULTS
     ]
     if missing:
         raise MissingSecretError(

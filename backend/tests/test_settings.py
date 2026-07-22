@@ -2,12 +2,13 @@
 
 import importlib
 import os
+from types import ModuleType
 from unittest import mock
 
 import pytest
 
 
-def _reimport_prod():
+def _reimport_prod() -> ModuleType:
     import config.settings.prod as prod_module
 
     return importlib.reload(prod_module)

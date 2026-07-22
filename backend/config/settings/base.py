@@ -6,7 +6,7 @@ the environment instead, and document it in the repository-root .env.example.
 
 from pathlib import Path
 
-import environ
+import environ  # type: ignore[import-untyped]  # django-environ ships no stubs/py.typed
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 

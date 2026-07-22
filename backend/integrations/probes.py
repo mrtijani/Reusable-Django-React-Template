@@ -7,6 +7,8 @@ exists so tests can substitute fakes without patching third-party internals.
 
 from __future__ import annotations
 
+from typing import Any
+
 import redis
 from django.conf import settings
 from django.db import connection
@@ -16,7 +18,9 @@ def _redis_client() -> redis.Redis:
     return redis.Redis.from_url(settings.REDIS_URL)
 
 
-def _celery_control():
+def _celery_control() -> Any:
+    # celery ships no py.typed marker/stubs, so `app.control` has no static
+    # type to name here; `Any` is honest rather than a fabricated annotation.
     from config.celery import app
 
     return app.control
