@@ -13,9 +13,10 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 
+from config.celery import app as celery_app
 from integrations.email import get_email_sender
 from integrations.email.console import ConsoleEmailSender
-from integrations.email.queued import QueuedEmailSender
+from integrations.email.queued import _SEND_EMAIL_TASK_NAME, QueuedEmailSender
 from integrations.email.smtp import SmtpEmailSender
 
 
@@ -63,7 +64,19 @@ def test_smtp_sender_delegates_to_djangos_mail_backend() -> None:
 
 
 def test_queued_sender_enqueues_instead_of_delivering() -> None:
-    with mock.patch("integrations.email.queued.send_email_task") as task:
+    with mock.patch("integrations.email.queued.current_app") as current_app:
         QueuedEmailSender().send(to="a@example.com", subject="Hi", body="the body")
 
-    task.delay.assert_called_once_with(to="a@example.com", subject="Hi", body="the body")
+    current_app.send_task.assert_called_once_with(
+        _SEND_EMAIL_TASK_NAME,
+        kwargs={"to": "a@example.com", "subject": "Hi", "body": "the body"},
+    )
+
+
+def test_the_task_name_the_queued_sender_dispatches_by_is_actually_registered() -> None:
+    # QueuedEmailSender dispatches by name string rather than importing the
+    # task (see its module docstring for why). That trades away the
+    # import-time guarantee that the task exists, so this test restores an
+    # equivalent guarantee at test time: the name must resolve in Celery's own
+    # live task registry, not merely match a literal duplicated in this file.
+    assert _SEND_EMAIL_TASK_NAME in celery_app.tasks

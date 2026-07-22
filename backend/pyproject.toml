@@ -71,14 +71,3 @@ forbidden_modules = [
 name = "Layers are ordered: delivery above domains"
 type = "layers"
 layers = ["api | tasks", "domains"]
-# One documented exemption. integrations/email/queued.py imports tasks.email so
-# that the delivery layer can inject an EmailSender which hands the message to
-# Celery instead of blocking the request on a mail provider — that hand-off is
-# the entire purpose of that adapter (see its module docstring). Because api/
-# injects that adapter, the chain api -> integrations -> tasks now exists and
-# import-linter reports it as api importing its sibling tasks.
-#
-# The exemption is deliberately this single edge, not a relaxation of the
-# contract: api/ still may not import tasks/ directly, and any other route from
-# api to tasks still breaks the build.
-ignore_imports = ["integrations.email.queued -> tasks.email"]
