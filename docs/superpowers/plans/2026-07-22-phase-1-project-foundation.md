@@ -36,8 +36,8 @@ Every task's requirements implicitly include this section.
 | astro | `^7.1.3` | Requires Node >=22.12; our Node 26 satisfies it. |
 | vitest | `^4.1.10` | |
 | @playwright/test | `^1.61.1` | |
-| typescript (`frontend/`) | `^7.0.2` | `strict` is on by default in TS 7. |
-| typescript (`website/`) | `^6.9.0` | **Must stay on 6.x** — TS 7 has no stable programmatic API, so `astro check` cannot run. See spec amendment 2. |
+| typescript (`frontend/`) | `^6.0.2` (resolves 6.0.3) | **Must stay on 6.x** — TS 7 has no stable programmatic API, which breaks both `astro check` and `typescript-eslint`. See spec amendment 2. |
+| typescript (`website/`) | `^6.0.2` (resolves 6.0.3) | **Must stay on 6.x** — TS 7 has no stable programmatic API, so `astro check` cannot run. See spec amendment 2. |
 
 **Architectural rules** — violating any of these fails the task:
 
@@ -131,7 +131,7 @@ website/src/layouts/Base.astro
 **Files:**
 - Modify: `.gitignore`
 - Create: `.env.example`
-- Create: `docs/superpowers/plans/.gitkeep` (only if the directory is otherwise empty)
+- Create: `compose.yaml` (postgres and redis only; Task 9 adds the application services)
 
 **Interfaces:**
 - Consumes: nothing (first task).
@@ -167,6 +167,10 @@ node_modules/
 dist/
 .astro/
 *.tsbuildinfo
+
+# Celery beat runtime state (binary, rewritten on every run)
+celerybeat-schedule*
+celerybeat.pid
 
 # Playwright
 playwright-report/
@@ -213,6 +217,17 @@ DJANGO_SETTINGS_MODULE=config.settings.dev
 CELERY_BROKER_URL=redis://redis:6379/1
 CELERY_RESULT_BACKEND=redis://redis:6379/2
 
+# --- Host port bindings -----------------------------------------------------
+# All services publish on 127.0.0.1 only. Change these when running several
+# projects generated from this template on one machine — otherwise every
+# generated project collides with every other one on the same host ports.
+# BACKEND_PORT must stay in sync with the port in VITE_API_BASE_URL below.
+BACKEND_PORT=8000
+FRONTEND_PORT=5173
+WEBSITE_PORT=4321
+POSTGRES_PORT_HOST=5432
+REDIS_PORT_HOST=6379
+
 # --- Cross-service URLs -----------------------------------------------------
 # These two are NOT interchangeable and this is the most common source of
 # confusion in a containerised stack:
@@ -240,11 +255,90 @@ cp .env.example .env && git status --short
 Expected: `.env.example` and `.gitignore` appear as changes; `.env` does **not** appear.
 If `.env` appears, `.gitignore` is wrong — fix before continuing.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 4: Create `compose.yaml` with the infrastructure services**
+
+Only `postgres` and `redis` for now. Task 9 replaces this file with the full version once
+the backend image exists. They land here because Task 4's database probe test needs a live
+PostgreSQL, five tasks before the application services are containerised.
+
+```yaml
+name: project-template
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    ports:
+      # Bound to loopback: the dev credentials are weak by design, so the
+      # database must not be reachable from the local network.
+      - "127.0.0.1:${POSTGRES_PORT_HOST:-5432}:5432"
+    healthcheck:
+      # -d and -U make this fail correctly when the role or database is wrong,
+      # rather than reporting healthy against the default postgres database.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:8-alpine
+    ports:
+      # Redis has no authentication configured; loopback only.
+      - "127.0.0.1:${REDIS_PORT_HOST:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+```
+
+- [ ] **Step 5: Verify both services start healthy**
 
 ```bash
-git add .gitignore .env.example
-git commit -m "chore: add environment contract and gitignore"
+docker compose config --quiet
+docker compose up -d
+docker compose ps
+```
+
+Expected: `postgres` and `redis` both report `healthy`.
+
+**Important for later tasks:** `POSTGRES_HOST=postgres` in `.env` resolves only inside the
+Docker network. When running `pytest` on the host (Tasks 2–8), override it — and use the
+literal IPv4 address, not `localhost`:
+
+```bash
+POSTGRES_HOST=127.0.0.1 uv run pytest
+```
+
+Use `127.0.0.1`, never `localhost`. On Windows `localhost` resolves IPv6-first to `::1`,
+Docker publishes the port on IPv4 only, and Django's connection has no timeout — so the
+test suite hangs indefinitely rather than failing.
+
+Note also that nothing auto-loads the root `.env` for host-run pytest: `django-environ`
+reads the process environment, and Compose is what injects it for containers. When running
+pytest on the host you must export the variables yourself, e.g.
+
+```bash
+POSTGRES_HOST=127.0.0.1 POSTGRES_DB=app POSTGRES_USER=app   POSTGRES_PASSWORD=insecure-local-password   DJANGO_SECRET_KEY=dev REDIS_URL=redis://127.0.0.1:6379/0   uv run pytest
+```
+
+From Task 14 onward the suite runs inside the containers via `docker compose exec`, where
+Compose supplies all of this and the problem disappears.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add .gitignore .env.example compose.yaml
+git commit -m "chore: add environment contract, gitignore, and infrastructure services"
 ```
 
 ---
@@ -596,7 +690,11 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
+# Fail safe, not open: wsgi.py is the PRODUCTION entry point (gunicorn/uvicorn).
+# Defaulting to dev here means a misconfigured deployment silently serves with
+# DEBUG=True. Defaulting to prod means it refuses to start without real secrets.
+# Local development goes through manage.py, which defaults to dev.
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.prod")
 
 application = get_wsgi_application()
 ```
@@ -608,7 +706,11 @@ import os
 
 from django.core.asgi import get_asgi_application
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
+# Fail safe, not open: asgi.py is the PRODUCTION entry point. Defaulting to dev
+# means a misconfigured deployment silently serves with DEBUG=True. Defaulting
+# to prod means it refuses to start without real secrets. Local development
+# goes through manage.py, which defaults to dev.
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.prod")
 
 application = get_asgi_application()
 ```
@@ -1318,6 +1420,11 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .git/
+
+# Never bake secrets into the image. COPY . /app would otherwise pick these up.
+# .env.example is at the repo root, not here, so nothing needs re-including.
+.env
+.env.*
 ```
 
 - [ ] **Step 2: Create `backend/Dockerfile`**
@@ -1369,8 +1476,19 @@ CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 # into a timeout.
 set -euo pipefail
 
-echo "==> Applying database migrations"
-python manage.py migrate --noinput
+# Only ONE service may migrate. The worker and beat are built from this same
+# image and start alongside the backend; when all three ran migrate together,
+# first boot raced on creating django_migrations itself and beat died with
+# MigrationSchemaMissing. Django's advisory lock does not cover that initial
+# table creation. The backend sets RUN_MIGRATIONS=true; worker and beat wait
+# for the backend to be healthy, so migrations are already applied when they
+# start.
+if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
+    echo "==> Applying database migrations"
+    python manage.py migrate --noinput
+else
+    echo "==> Skipping migrations (RUN_MIGRATIONS is not 'true')"
+fi
 
 echo "==> Starting: $*"
 exec "$@"
@@ -1560,6 +1678,25 @@ uv run pytest tasks/ -v
 
 Expected: 6 passed.
 
+- [ ] **Step 4b: Re-enable `tasks` in the import contracts**
+
+Task 6 had to exclude `tasks` from import-linter's `root_packages` because the package did
+not exist yet, and made the layers contract treat it as optional (`api | (tasks)`). Now that
+`backend/tasks/` exists, restore full enforcement in `backend/pyproject.toml`:
+
+- Add `"tasks"` to `root_packages`, giving
+  `root_packages = ["domains", "api", "integrations", "config", "tasks"]`
+- Change the layers contract back to `layers = ["api | tasks", "domains"]` (drop the
+  parentheses that marked it optional)
+
+Then prove the contract actually covers `tasks` now — temporarily add
+`from tasks.demo import echo` to `backend/domains/health/services.py`, run
+`uv run pytest tests/test_architecture.py -v`, and confirm it FAILS naming the
+`domains -> tasks` import. Remove the line and confirm it passes again.
+
+This step is not optional. Without it the layering rule silently stops covering the task
+layer, which is one of the two layers it exists to constrain.
+
 - [ ] **Step 5: Run the full backend suite, including the architecture contract**
 
 ```bash
@@ -1581,14 +1718,18 @@ git commit -m "feat: add Celery application with demo and scheduled heartbeat ta
 ### Task 9: Compose — PostgreSQL, Redis, backend, worker, beat
 
 **Files:**
-- Create: `compose.yaml`
+- Modify: `compose.yaml` (replace the Task 1 version with the full file below)
 
 **Interfaces:**
-- Consumes: `.env` (from `.env.example`, Task 1), `backend/Dockerfile` (Task 7).
+- Consumes: `.env` (from `.env.example`, Task 1), `compose.yaml` with postgres and redis
+  (Task 1), `backend/Dockerfile` (Task 7).
 - Produces: the `postgres`, `redis`, `backend`, `celery-worker`, and `celery-beat` services.
   Task 12 appends `frontend` and `website`.
 
-- [ ] **Step 1: Create `compose.yaml`**
+- [ ] **Step 1: Replace `compose.yaml` with the full version**
+
+The `postgres` and `redis` definitions are unchanged from Task 1; this adds the
+`x-backend-env` anchor and the three application services.
 
 ```yaml
 name: project-template
@@ -1615,9 +1756,13 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # postgres:18 sets PGDATA to /var/lib/postgresql/18/docker, so the volume
+      # must mount the parent. Mounting /var/lib/postgresql/data persists nothing.
+      - postgres-data:/var/lib/postgresql
     ports:
-      - "5432:5432"
+      # Bound to loopback: the dev credentials are weak by design, so the
+      # database must not be reachable from the local network.
+      - "127.0.0.1:${POSTGRES_PORT_HOST:-5432}:5432"
     healthcheck:
       # -d and -U make this fail correctly when the role or database is wrong,
       # rather than reporting healthy against the default postgres database.
@@ -1630,7 +1775,8 @@ services:
   redis:
     image: redis:8-alpine
     ports:
-      - "6379:6379"
+      # Redis has no authentication configured; loopback only.
+      - "127.0.0.1:${REDIS_PORT_HOST:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -1640,14 +1786,19 @@ services:
   backend:
     build:
       context: ./backend
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # The ONLY service that migrates. See backend/entrypoint.sh.
+      RUN_MIGRATIONS: "true"
     volumes:
       - ./backend:/app
       # Anonymous volume keeps the image's virtualenv from being shadowed by
       # the bind mount, which would otherwise hide every installed dependency.
       - /app/.venv
     ports:
-      - "8000:8000"
+      # Loopback only: DEBUG=True leaks tracebacks and settings. Drop the
+      # 127.0.0.1 prefix only if you deliberately need LAN access.
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -1818,7 +1969,7 @@ git commit -m "feat: add Compose services for postgres, redis, backend, worker, 
     "@vitejs/plugin-react": "^5.0.0",
     "eslint": "^9.17.0",
     "jsdom": "^26.0.0",
-    "typescript": "^7.0.2",
+    "typescript": "^6.0.2",
     "vite": "^8.1.5",
     "vitest": "^4.1.10"
   }
@@ -2194,7 +2345,7 @@ TypeScript 7, which has no stable programmatic API. See the spec amendment.
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
-    "typescript": "^6.9.0"
+    "typescript": "^6.0.2"
   }
 }
 ```
@@ -2287,7 +2438,7 @@ cd website && pnpm install && pnpm check && pnpm build
 Expected: `astro check` reports 0 errors; `astro build` writes to `website/dist/`.
 
 If `astro check` fails with an error about the TypeScript compiler API, TypeScript has been
-resolved to 7.x. Confirm with `pnpm why typescript` and pin back to `^6.9.0`.
+resolved to 7.x. Confirm with `pnpm why typescript` and pin back to `^6.0.2`.
 
 - [ ] **Step 5: Commit**
 
@@ -2320,6 +2471,10 @@ dist/
 playwright-report/
 test-results/
 .git/
+
+# Never bake secrets into the image. COPY . /app would otherwise pick these up.
+.env
+.env.*
 ```
 
 - [ ] **Step 2: Create `frontend/Dockerfile`**
@@ -2332,11 +2487,12 @@ FROM node:26-slim
 # support Alpine.
 ENV PNPM_HOME=/pnpm \
     PATH="/pnpm:$PATH"
-RUN corepack enable
+# node:26-slim no longer bundles corepack. Pinned, like every other tool here.
+RUN npm install -g corepack@0.33.0 && corepack enable
 
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
@@ -2355,11 +2511,12 @@ FROM node:26-slim
 
 ENV PNPM_HOME=/pnpm \
     PATH="/pnpm:$PATH"
-RUN corepack enable
+# node:26-slim no longer bundles corepack. Pinned, like every other tool here.
+RUN npm install -g corepack@0.33.0 && corepack enable
 
 WORKDIR /app
 
-COPY package.json pnpm-lock.yaml* ./
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
@@ -2385,7 +2542,7 @@ Insert immediately before the top-level `volumes:` key:
       # Anonymous volume protects the image's node_modules from the bind mount.
       - /app/node_modules
     ports:
-      - "5173:5173"
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
       backend:
         condition: service_healthy
@@ -2393,6 +2550,13 @@ Insert immediately before the top-level `volumes:` key:
   website:
     build:
       context: ./website
+    # Astro writes .astro/dev.json as a lock naming the dev-server PID. It lives
+    # in the bind-mounted source, so it survives the container that wrote it and
+    # blocks the next start with "Another astro dev server is already running".
+    # In a container the lock is always stale, so clear it first. Do NOT use
+    # `astro dev --force` instead: PIDs collide across container lifecycles, so
+    # Astro reads the recorded PID, finds it live (itself), and kills itself.
+    command: sh -c "rm -f .astro/dev.json && pnpm dev"
     environment:
       PUBLIC_APP_URL: ${PUBLIC_APP_URL}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL}
@@ -2400,7 +2564,7 @@ Insert immediately before the top-level `volumes:` key:
       - ./website:/app
       - /app/node_modules
     ports:
-      - "4321:4321"
+      - "127.0.0.1:${WEBSITE_PORT:-4321}:4321"
 ```
 
 - [ ] **Step 5: Bring up the full stack and verify all seven services**
@@ -2750,9 +2914,9 @@ Some pins are deliberate and must not be casually bumped:
 
 - **Django 5.2 LTS.** Not 6.x. Generated products do not merge from this template, so LTS
   is what spares each of them an individual major upgrade.
-- **`website/` TypeScript 6.x.** TypeScript 7 has no stable programmatic API, so
-  `astro check` cannot run under it. `frontend/` may use TypeScript 7. Revisit when Astro
-  supports TypeScript 7.1.
+- **Both `frontend/` and `website/` pinned to TypeScript 6.x.** TypeScript 7 has no stable
+  programmatic API, which breaks both `astro check` and `typescript-eslint`. Revisit when
+  the ecosystem supports TypeScript 7.1.
 - **ruff is pinned exactly.** It is pre-1.0 and lint rules shift between minor releases.
 
 ## Definition of done

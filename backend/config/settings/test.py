@@ -1,0 +1,14 @@
+"""Settings for automated test runs.
+
+Uses a throwaway database and an in-memory Celery broker so tests never touch
+real infrastructure.
+"""
+
+from .base import *  # noqa: F403
+
+DEBUG = False
+
+CELERY_TASK_ALWAYS_EAGER = True
+CELERY_TASK_EAGER_PROPAGATES = True
+
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

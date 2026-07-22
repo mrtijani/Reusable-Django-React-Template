@@ -1,0 +1,172 @@
+name: project-template
+
+x-backend-env: &backend-env
+  DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.dev}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+  DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS}
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+  POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+  REDIS_URL: ${REDIS_URL}
+  CELERY_BROKER_URL: ${CELERY_BROKER_URL}
+  CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # postgres:18 sets PGDATA to /var/lib/postgresql/18/docker, so the volume
+      # must mount the parent. Mounting /var/lib/postgresql/data persists nothing.
+      - postgres-data:/var/lib/postgresql
+    ports:
+      # Bound to loopback: the dev credentials are weak by design, so the
+      # database must not be reachable from the local network.
+      - "127.0.0.1:${POSTGRES_PORT_HOST:-5432}:5432"
+    healthcheck:
+      # -d and -U make this fail correctly when the role or database is wrong,
+      # rather than reporting healthy against the default postgres database.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:8-alpine
+    ports:
+      # Redis has no authentication configured; loopback only.
+      - "127.0.0.1:${REDIS_PORT_HOST:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      <<: *backend-env
+      # The ONLY service that migrates. See backend/entrypoint.sh.
+      RUN_MIGRATIONS: "true"
+    volumes:
+      - ./backend:/app
+      # Anonymous volume keeps the image's virtualenv from being shadowed by
+      # the bind mount, which would otherwise hide every installed dependency.
+      - /app/.venv
+    ports:
+      # Loopback only: DEBUG=True leaks tracebacks and settings. Drop the
+      # 127.0.0.1 prefix only if you deliberately need LAN access.
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # urlopen() raises urllib.error.HTTPError for any non-2xx response, so a
+      # bare `.status in (200, 503)` check on the return value never actually
+      # runs for a 503 — it would always be an uncaught exception (nonzero
+      # exit) instead. 503 is a meaningful "reachable but degraded" response
+      # from this endpoint (see backend/domains/health/services.py) and must
+      # count as container-healthy, or celery-worker/celery-beat (which now
+      # wait on backend's health) can never start — and a running celery
+      # worker is one of the preconditions for the report ever turning 200.
+      test:
+        - CMD-SHELL
+        - |
+          python -c "
+          import urllib.request, urllib.error, sys
+          try:
+              status = urllib.request.urlopen('http://localhost:8000/api/v1/health/', timeout=3).status
+          except urllib.error.HTTPError as exc:
+              status = exc.code
+          sys.exit(0 if status in (200, 503) else 1)
+          "
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  celery-worker:
+    build:
+      context: ./backend
+    environment: *backend-env
+    command: celery -A config worker --loglevel=info
+    volumes:
+      - ./backend:/app
+      - /app/.venv
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$HOSTNAME"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  celery-beat:
+    build:
+      context: ./backend
+    environment: *backend-env
+    command: celery -A config beat --loglevel=info
+    volumes:
+      - ./backend:/app
+      - /app/.venv
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL}
+    volumes:
+      - ./frontend:/app
+      # Anonymous volume protects the image's node_modules from the bind mount.
+      - /app/node_modules
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  website:
+    build:
+      context: ./website
+    # Astro writes .astro/dev.json as a lock naming the dev-server PID. It lives
+    # in the bind-mounted source, so it survives the container that wrote it and
+    # blocks the next start with "Another astro dev server is already running".
+    # In a container the lock is always stale, so clear it first. Do NOT use
+    # `astro dev --force` instead: PIDs collide across container lifecycles, so
+    # Astro reads the recorded PID, finds it live (itself), and kills itself.
+    command: sh -c "rm -f .astro/dev.json && pnpm dev"
+    environment:
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL}
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL}
+    volumes:
+      - ./website:/app
+      - /app/node_modules
+    ports:
+      - "127.0.0.1:${WEBSITE_PORT:-4321}:4321"
+
+volumes:
+  postgres-data:
