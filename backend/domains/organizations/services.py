@@ -13,16 +13,26 @@ domains/access/services.py (which imports this app's models).
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Iterator
+import secrets
+from collections.abc import Iterable, Iterator
 
 from django.db import IntegrityError, transaction
 from django.utils.text import slugify
 
 from domains.access import catalogue
 from domains.accounts.models import User
+from domains.accounts.ports import EmailSender
+from domains.accounts.tokens import hash_token
 
-from .errors import LastOwnerRemoval, NotAMember
-from .models import Membership, Organization, Role, RolePermission
+from .errors import (
+    AlreadyAMember,
+    InvalidInvitation,
+    LastOwnerRemoval,
+    NotAMember,
+    RoleInUse,
+    SystemRoleImmutable,
+)
+from .models import Invitation, Membership, Organization, Role, RolePermission
 
 OWNER = "Owner"
 ADMIN = "Admin"
@@ -242,3 +252,221 @@ def assign_role(
     membership.role = role
     membership.save(update_fields=["role"])
     return membership
+
+
+INVITATION_LIFETIME = dt.timedelta(days=14)
+
+_INVITATION_SUBJECT = "You have been invited to join an organization"
+
+
+def _normalise_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def _require_own_role(*, organization: Organization, role: Role) -> None:
+    """Reject a role belonging to another organization.
+
+    Without this check, a caller could hand a foreign role's primary key to an
+    invite and grant permissions defined by a tenant they do not control.
+    """
+    if role.organization_id != organization.pk:
+        raise NotAMember(f"Role {role.pk} does not belong to {organization.slug}.")
+
+
+@transaction.atomic
+def invite_member(
+    *,
+    organization: Organization,
+    email: str,
+    role: Role,
+    invited_by: User | None,
+    send_email: EmailSender,
+    now: dt.datetime,
+    invite_url: str,
+) -> Invitation:
+    """Invite an address to the organization and email it a single-use link.
+
+    An Invitation row is always written, because it is what carries the token and
+    the eventual acceptance. If the address already belongs to a user, a
+    Membership is additionally created in `invited` status so the pending invite
+    is visible in the member list rather than only in the recipient's inbox. If
+    it does not, the Invitation alone stands, and converts when that address
+    registers.
+
+    Only the hash is stored; the plaintext exists only in the email.
+    """
+    _require_own_role(organization=organization, role=role)
+    normalised = _normalise_email(email)
+
+    existing = Membership.objects.filter(
+        organization=organization,
+        user__email=normalised,
+        status=Membership.Status.ACTIVE,
+    ).exists()
+    if existing:
+        raise AlreadyAMember(f"{normalised} is already a member of {organization.slug}.")
+
+    raw_token = secrets.token_urlsafe(32)
+    invitation = Invitation.objects.create(
+        organization=organization,
+        email=normalised,
+        role=role,
+        token_hash=hash_token(raw_token),
+        expires_at=now + INVITATION_LIFETIME,
+        invited_by=invited_by,
+        created_at=now,
+    )
+
+    user = User.objects.filter(email=normalised).first()
+    if user is not None:
+        Membership.objects.update_or_create(
+            organization=organization,
+            user=user,
+            defaults={"role": role, "status": Membership.Status.INVITED},
+        )
+
+    send_email.send(
+        to=normalised,
+        subject=_INVITATION_SUBJECT,
+        body=(
+            f"You have been invited to join {organization.name} as {role.name}.\n\n"
+            f"{invite_url}?token={raw_token}\n\n"
+            "The invitation expires in 14 days."
+        ),
+    )
+    return invitation
+
+
+@transaction.atomic
+def accept_invitation(
+    *,
+    raw_token: str,
+    user: User,
+    now: dt.datetime,
+) -> Membership:
+    """Convert an invitation into an active membership.
+
+    The accepting user's address must match the invited address. Without that
+    check a leaked link would become a membership for whoever found it, which is
+    the entire threat an invitation token is supposed to contain.
+
+    Unknown, expired, revoked, already-accepted, and mis-addressed invitations
+    all raise the same error, so the caller cannot use this to probe which links
+    are live.
+
+    The lookup locks the Invitation row with SELECT ... FOR UPDATE, the same
+    pattern used by domains.accounts.tokens.consume and the last-owner rule
+    above: without it, two concurrent requests presenting the same raw token
+    (a doubled submit, a retried click) could both read accepted_at as None
+    before either writes it, and both would create a Membership — turning a
+    single-use token into a double-accept. The lock makes the second caller
+    block until the first commits, then observe accepted_at already set and
+    take the same InvalidInvitation path as any other already-accepted token.
+    """
+    invitation = (
+        Invitation.objects.select_for_update().filter(token_hash=hash_token(raw_token)).first()
+    )
+    if invitation is None:
+        raise InvalidInvitation("Unknown invitation.")
+    if invitation.accepted_at is not None:
+        raise InvalidInvitation("Invitation already accepted.")
+    if invitation.expires_at <= now:
+        raise InvalidInvitation("Invitation expired.")
+    if _normalise_email(user.email) != invitation.email:
+        raise InvalidInvitation("Invitation was issued to a different address.")
+
+    membership, _ = Membership.objects.update_or_create(
+        organization=invitation.organization,
+        user=user,
+        defaults={
+            "role": invitation.role,
+            "status": Membership.Status.ACTIVE,
+            "joined_at": now,
+        },
+    )
+
+    invitation.accepted_at = now
+    invitation.save(update_fields=["accepted_at"])
+    return membership
+
+
+@transaction.atomic
+def revoke_invitation(*, invitation: Invitation) -> None:
+    """Withdraw an invitation and any membership it created in `invited` status.
+
+    The row is deleted rather than flagged: a revoked invitation must not be
+    accepted, and the surest way to guarantee that is for its hash to no longer
+    exist. An already-accepted invitation is not revocable this way — use
+    remove_member, which is where the last-owner rule lives.
+    """
+    if invitation.accepted_at is not None:
+        raise InvalidInvitation("An accepted invitation cannot be revoked.")
+
+    Membership.objects.filter(
+        organization=invitation.organization,
+        user__email=invitation.email,
+        status=Membership.Status.INVITED,
+    ).delete()
+    invitation.delete()
+
+
+@transaction.atomic
+def create_role(
+    *,
+    organization: Organization,
+    name: str,
+    permissions: Iterable[str],
+    description: str = "",
+) -> Role:
+    """Create a custom role holding the given catalogue permissions."""
+    validated = catalogue.validate_all(permissions)
+    role = Role.objects.create(
+        organization=organization,
+        name=name.strip(),
+        is_system=False,
+        description=description,
+    )
+    RolePermission.objects.bulk_create(
+        RolePermission(role=role, permission=permission) for permission in sorted(validated)
+    )
+    return role
+
+
+@transaction.atomic
+def set_role_permissions(*, role: Role, permissions: Iterable[str]) -> Role:
+    """Replace a role's grants wholesale.
+
+    Replace rather than merge, because a role editor that renders checkboxes
+    submits the desired end state — merging would make unchecking a box a no-op.
+
+    System roles are refused: an administrator who strips Owner of org.manage
+    locks every human out of the organization with no way back through the
+    product's own surface.
+    """
+    if role.is_system:
+        raise SystemRoleImmutable(f"{role.name} is a system role and cannot be edited.")
+
+    validated = catalogue.validate_all(permissions)
+    RolePermission.objects.filter(role=role).delete()
+    RolePermission.objects.bulk_create(
+        RolePermission(role=role, permission=permission) for permission in sorted(validated)
+    )
+    return role
+
+
+@transaction.atomic
+def delete_role(*, role: Role) -> None:
+    """Delete a custom role that nobody holds.
+
+    Refusing while it is in use is deliberate: the alternatives are deleting the
+    memberships along with it (silent access loss) or silently reassigning those
+    people to some other role (silent access change). Both are worse than making
+    the caller decide.
+    """
+    if role.is_system:
+        raise SystemRoleImmutable(f"{role.name} is a system role and cannot be deleted.")
+    if Membership.objects.filter(role=role).exists():
+        raise RoleInUse(f"{role.name} is still assigned to at least one member.")
+
+    RolePermission.objects.filter(role=role).delete()
+    role.delete()
