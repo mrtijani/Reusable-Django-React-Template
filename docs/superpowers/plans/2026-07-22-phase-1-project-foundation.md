@@ -213,6 +213,17 @@ DJANGO_SETTINGS_MODULE=config.settings.dev
 CELERY_BROKER_URL=redis://redis:6379/1
 CELERY_RESULT_BACKEND=redis://redis:6379/2
 
+# --- Host port bindings -----------------------------------------------------
+# All services publish on 127.0.0.1 only. Change these when running several
+# projects generated from this template on one machine — otherwise every
+# generated project collides with every other one on the same host ports.
+# BACKEND_PORT must stay in sync with the port in VITE_API_BASE_URL below.
+BACKEND_PORT=8000
+FRONTEND_PORT=5173
+WEBSITE_PORT=4321
+POSTGRES_PORT_HOST=5432
+REDIS_PORT_HOST=6379
+
 # --- Cross-service URLs -----------------------------------------------------
 # These two are NOT interchangeable and this is the most common source of
 # confusion in a containerised stack:
@@ -261,7 +272,7 @@ services:
     ports:
       # Bound to loopback: the dev credentials are weak by design, so the
       # database must not be reachable from the local network.
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT_HOST:-5432}:5432"
     healthcheck:
       # -d and -U make this fail correctly when the role or database is wrong,
       # rather than reporting healthy against the default postgres database.
@@ -275,7 +286,7 @@ services:
     image: redis:8-alpine
     ports:
       # Redis has no authentication configured; loopback only.
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PORT_HOST:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -1461,8 +1472,19 @@ CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 # into a timeout.
 set -euo pipefail
 
-echo "==> Applying database migrations"
-python manage.py migrate --noinput
+# Only ONE service may migrate. The worker and beat are built from this same
+# image and start alongside the backend; when all three ran migrate together,
+# first boot raced on creating django_migrations itself and beat died with
+# MigrationSchemaMissing. Django's advisory lock does not cover that initial
+# table creation. The backend sets RUN_MIGRATIONS=true; worker and beat wait
+# for the backend to be healthy, so migrations are already applied when they
+# start.
+if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
+    echo "==> Applying database migrations"
+    python manage.py migrate --noinput
+else
+    echo "==> Skipping migrations (RUN_MIGRATIONS is not 'true')"
+fi
 
 echo "==> Starting: $*"
 exec "$@"
@@ -1736,7 +1758,7 @@ services:
     ports:
       # Bound to loopback: the dev credentials are weak by design, so the
       # database must not be reachable from the local network.
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT_HOST:-5432}:5432"
     healthcheck:
       # -d and -U make this fail correctly when the role or database is wrong,
       # rather than reporting healthy against the default postgres database.
@@ -1750,7 +1772,7 @@ services:
     image: redis:8-alpine
     ports:
       # Redis has no authentication configured; loopback only.
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PORT_HOST:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -1760,7 +1782,10 @@ services:
   backend:
     build:
       context: ./backend
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # The ONLY service that migrates. See backend/entrypoint.sh.
+      RUN_MIGRATIONS: "true"
     volumes:
       - ./backend:/app
       # Anonymous volume keeps the image's virtualenv from being shadowed by
@@ -1769,7 +1794,7 @@ services:
     ports:
       # Loopback only: DEBUG=True leaks tracebacks and settings. Drop the
       # 127.0.0.1 prefix only if you deliberately need LAN access.
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -2507,7 +2532,7 @@ Insert immediately before the top-level `volumes:` key:
       # Anonymous volume protects the image's node_modules from the bind mount.
       - /app/node_modules
     ports:
-      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
       backend:
         condition: service_healthy
@@ -2522,7 +2547,7 @@ Insert immediately before the top-level `volumes:` key:
       - ./website:/app
       - /app/node_modules
     ports:
-      - "127.0.0.1:4321:4321"
+      - "127.0.0.1:${WEBSITE_PORT:-4321}:4321"
 ```
 
 - [ ] **Step 5: Bring up the full stack and verify all seven services**
