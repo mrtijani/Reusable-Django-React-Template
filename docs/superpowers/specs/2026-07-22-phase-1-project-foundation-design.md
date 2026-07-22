@@ -33,6 +33,25 @@ configuration. These belong to Phases 2–5.
 | CI | Deferred | Local harness only in Phase 1; pipeline lands in Phase 5. |
 | Init script | Deferred to Phase 5 | Placeholders are edited by hand for now. Writing it before all five phases are known means rewriting it four times. |
 
+## Amendments (2026-07-22, post-approval)
+
+Version verification against live registries surfaced three conflicts with the approved
+design. All three were resolved before implementation planning:
+
+1. **Django 5.2 LTS, not Django 6.0.** Django 6.0.7 is current but is not an LTS release;
+   the next LTS (6.2) is not due until approximately April 2027. Because generated products
+   do not merge from the template, each would face an individual major upgrade within
+   eighteen months. Pinned to Django 5.2 LTS, supported through April 2028.
+2. **The `website/` workspace pins TypeScript 6.x.** TypeScript 7.0 is the Go-native
+   compiler rewrite and does not yet expose a stable programmatic API, so `astro check`
+   cannot run under it. `frontend/` may use TypeScript 7. This divergence is documented in
+   `AGENTS.md` and removed once Astro supports TypeScript 7.1.
+3. **Celery is used directly, behind our own interface.** Django 6's `django.tasks`
+   framework would express the provider-boundary rule well, but has no official Celery
+   backend (celery/celery#10062) and would require the third-party `django-tasks-celery`
+   on the critical path. It is also moot under Django 5.2. Revisit when the template
+   next moves to an LTS that includes it.
+
 ## 1. Repository and service topology
 
 ```text
