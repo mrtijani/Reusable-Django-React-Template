@@ -47,7 +47,7 @@ django_settings_module = "config.settings.test"
 
 # --- Architectural boundaries. Enforced as a test in Task 6. ---------------
 [tool.importlinter]
-root_package = "."
+root_packages = ["domains", "api", "integrations", "config"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -58,11 +58,11 @@ forbidden_modules = [
     "api",
     "tasks",
     "integrations",
-    "django.http",
+    "django",
     "rest_framework",
 ]
 
 [[tool.importlinter.contracts]]
 name = "Layers are ordered: delivery above domains"
 type = "layers"
-layers = ["api | tasks", "domains"]
+layers = ["api | (tasks)", "domains"]
