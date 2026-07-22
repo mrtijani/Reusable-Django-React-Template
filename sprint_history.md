@@ -98,6 +98,19 @@ across all three applications, and the agent workflow files.
 - CI pipeline (GitHub Actions) — deferred to Phase 5.
 - Template initialization script (`scripts/init`) — deferred to Phase 5, once the full set
   of placeholders across all phases is known.
+- Non-root `USER` and an image-level `HEALTHCHECK` in all three Dockerfiles (backend,
+  frontend, website).
+- No database retry loop in `backend/entrypoint.sh` — the container crash-loops rather than
+  waiting if the database blips on startup.
+- A dedicated one-shot migration service, instead of migrating inside the backend
+  entrypoint.
+- The unauthenticated health endpoint exposing per-component status
+  (`backend/api/v1/views.py`) — tracked as the explicit Phase 5 security item above.
+- `backend/config/settings/prod.py` sets `SECURE_SSL_REDIRECT = True` without
+  `SECURE_PROXY_SSL_HEADER`. Behind any TLS-terminating load balancer, Django sees `http`,
+  redirects, and the client loops forever — the most common Django-behind-a-proxy failure,
+  and every generated product will deploy behind one.
+- Prettier is absent from both JS workspaces; `website/` has no linter beyond `astro check`.
 
 ### Technical debt
 
@@ -105,6 +118,24 @@ across all three applications, and the agent workflow files.
   tasks should be deleted once real tasks exist.
 - Polling-based file watching costs CPU. If it proves painful, the hybrid dev mode
   (infrastructure in Docker, applications on the host) is the documented fallback.
+- `backend/integrations/probes.py`: `probe_database` lacks the broad try/except its sibling
+  probes (`probe_redis`, `probe_celery`) have. Contained by `domains/health/services.py`'s
+  `_run` wrapper, so this is an asymmetry, not a defect.
+- `backend/api/v1/serializers.py`: `HealthReportSerializer` is a 1:1 passthrough of a
+  hand-built dict — ceremony until the endpoint grows.
+- `compose.yaml`: `celery-beat`, `frontend`, and `website` have no healthcheck, so
+  `docker compose ps` reports only "running" for them, not "healthy".
+- `frontend/src/api/health.ts`: `fetchHealth` does not guard `response.json()`; a non-JSON
+  response body surfaces as a confusing `SyntaxError` rather than a clear error.
+- `frontend/src/api/health.test.ts`: the base-URL test asserts only
+  `stringContaining('/api/v1/health/')`; it does not verify that `VITE_API_BASE_URL` was
+  actually substituted into the request URL.
+- `backend/tests/test_settings.py`: relies on `importlib.reload` plus CPython evicting a
+  module that raised during import — fragile if more settings tests are added.
+- `backend/tests/test_architecture.py`: captures subprocess output with `text=True`, which
+  decodes as cp1252 on Windows; could obscure a violation message rather than fail loudly.
+- `.env.example`: `INTERNAL_API_BASE_URL` is documented but currently read by no service —
+  it is pedagogy, not live configuration.
 
 ### Lessons learned
 

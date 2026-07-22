@@ -42,10 +42,11 @@ design. All three were resolved before implementation planning:
    the next LTS (6.2) is not due until approximately April 2027. Because generated products
    do not merge from the template, each would face an individual major upgrade within
    eighteen months. Pinned to Django 5.2 LTS, supported through April 2028.
-2. **The `website/` workspace pins TypeScript 6.x.** TypeScript 7.0 is the Go-native
-   compiler rewrite and does not yet expose a stable programmatic API, so `astro check`
-   cannot run under it. `frontend/` may use TypeScript 7. This divergence is documented in
-   `AGENTS.md` and removed once Astro supports TypeScript 7.1.
+2. **Both `frontend/` and `website/` pin TypeScript 6.x.** TypeScript 7.0 is the Go-native
+   compiler rewrite and does not yet expose a stable programmatic API. That breaks both
+   workspaces: `astro check` cannot run under it, and `frontend/`'s `typescript-eslint`
+   config does not support it either. This is documented in `AGENTS.md` and revisited once
+   the ecosystem supports TypeScript 7.1.
 3. **Celery is used directly, behind our own interface.** Django 6's `django.tasks`
    framework would express the provider-boundary rule well, but has no official Celery
    backend (celery/celery#10062) and would require the third-party `django-tasks-celery`

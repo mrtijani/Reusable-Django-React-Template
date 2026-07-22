@@ -47,7 +47,7 @@ Phase 1's acceptance conditions, re-verified with the stack running from a clean
   `celery-worker` logs over 60+ seconds
 - [x] `scripts/test.sh` passes, including both architecture-contract tests — ends
   `All checks passed.`
-- [x] `git log` shows a clean history — 32 commits, no merge conflicts or fixups needed
+- [x] `git log` shows a clean history — no merge conflicts or fixups needed
 
 ## Test status
 

@@ -36,7 +36,7 @@ Every task's requirements implicitly include this section.
 | astro | `^7.1.3` | Requires Node >=22.12; our Node 26 satisfies it. |
 | vitest | `^4.1.10` | |
 | @playwright/test | `^1.61.1` | |
-| typescript (`frontend/`) | `^7.0.2` | `strict` is on by default in TS 7. |
+| typescript (`frontend/`) | `^6.0.2` (resolves 6.0.3) | **Must stay on 6.x** — TS 7 has no stable programmatic API, which breaks both `astro check` and `typescript-eslint`. See spec amendment 2. |
 | typescript (`website/`) | `^6.0.2` (resolves 6.0.3) | **Must stay on 6.x** — TS 7 has no stable programmatic API, so `astro check` cannot run. See spec amendment 2. |
 
 **Architectural rules** — violating any of these fails the task:
@@ -1969,7 +1969,7 @@ git commit -m "feat: add Compose services for postgres, redis, backend, worker, 
     "@vitejs/plugin-react": "^5.0.0",
     "eslint": "^9.17.0",
     "jsdom": "^26.0.0",
-    "typescript": "^7.0.2",
+    "typescript": "^6.0.2",
     "vite": "^8.1.5",
     "vitest": "^4.1.10"
   }
@@ -2914,9 +2914,9 @@ Some pins are deliberate and must not be casually bumped:
 
 - **Django 5.2 LTS.** Not 6.x. Generated products do not merge from this template, so LTS
   is what spares each of them an individual major upgrade.
-- **`website/` TypeScript 6.x.** TypeScript 7 has no stable programmatic API, so
-  `astro check` cannot run under it. `frontend/` may use TypeScript 7. Revisit when Astro
-  supports TypeScript 7.1.
+- **Both `frontend/` and `website/` pinned to TypeScript 6.x.** TypeScript 7 has no stable
+  programmatic API, which breaks both `astro check` and `typescript-eslint`. Revisit when
+  the ecosystem supports TypeScript 7.1.
 - **ruff is pinned exactly.** It is pre-1.0 and lint rules shift between minor releases.
 
 ## Definition of done

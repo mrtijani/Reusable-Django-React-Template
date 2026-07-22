@@ -4,6 +4,12 @@ $ErrorActionPreference = 'Stop'
 
 Set-Location (Join-Path $PSScriptRoot '..')
 
+$runningServices = docker compose ps --status=running --services 2>$null
+if (-not ($runningServices -contains 'backend')) {
+    Write-Error 'The Compose stack is not running. Start it first: docker compose up -d'
+    exit 1
+}
+
 function Invoke-Step {
     param([string]$Name, [scriptblock]$Action)
     Write-Host "==> $Name"
@@ -17,6 +23,7 @@ Invoke-Step 'backend: mypy'          { docker compose exec -T backend mypy . }
 Invoke-Step 'backend: pytest'        { docker compose exec -T backend pytest -v }
 Invoke-Step 'frontend: typecheck'    { docker compose exec -T frontend pnpm typecheck }
 Invoke-Step 'frontend: vitest'       { docker compose exec -T frontend pnpm test }
+Invoke-Step 'frontend: eslint'       { docker compose exec -T frontend pnpm lint }
 Invoke-Step 'website: astro check'   { docker compose exec -T website pnpm check }
 Invoke-Step 'website: build'        { docker compose exec -T website pnpm build }
 

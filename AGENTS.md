@@ -64,6 +64,11 @@ Concrete providers live in `backend/integrations/` behind an interface the domai
 Paystack is the first payment provider, not the only one. Swapping providers must not
 require touching a single domain module.
 
+**This rule is not yet automatically enforced.** `backend/pyproject.toml`'s import-linter
+`forbidden` contract covers first-party layers and `rest_framework`; nothing today stops a
+domain module importing a vendor SDK directly. A green suite is not proof of compliance —
+see Recommended next steps in `sprint_history.md`.
+
 ### Authorization
 
 Authorization is enforced in the backend. Frontend route protection is a UX affordance and
@@ -120,13 +125,15 @@ bash scripts/test.sh          # or: powershell -File scripts/test.ps1
 
 This runs, in order: `ruff check`, `ruff format --check`, and `mypy` against the backend;
 `pytest -v` in the backend container (this includes both architecture-contract tests
-above); `pnpm typecheck` and `pnpm test` (vitest) in the frontend container; `pnpm check`
-(astro check) and `pnpm build` in the website container; and finally the Playwright
-end-to-end smoke test (`cd frontend && pnpm test:e2e`), run on the host against the
-already-running stack, not inside a container.
+above); `pnpm typecheck`, `pnpm test` (vitest), and `pnpm lint` (ESLint) in the frontend
+container; `pnpm check` (astro check) and `pnpm build` in the website container; and
+finally the Playwright end-to-end smoke test (`cd frontend && pnpm test:e2e`), run on the
+host against the already-running stack, not inside a container.
 
-ESLint is installed in `frontend/` (`pnpm lint`) but is **deliberately not part of the
-gate** in Phase 1. Do not assume `scripts/test.sh` passing means the frontend lints clean.
+The Playwright step runs on the host, not in a container, so a clean machine also needs
+host-side Node and pnpm, `pnpm install` run in `frontend/`, and
+`pnpm exec playwright install chromium` (~130MB) done at least once beforehand — see
+`CLAUDE.md`.
 
 ## Git workflow
 
@@ -142,11 +149,11 @@ Some pins are deliberate and must not be casually bumped:
 - **Django 5.2 LTS** (`backend/pyproject.toml`: `django>=5.2,<5.3`). Not 6.x. Generated
   products do not merge from this template, so LTS is what spares each of them an
   individual major upgrade.
-- **`website/` TypeScript is pinned to `^6.0.2`** (`website/package.json`), resolving to
-  6.0.3. TypeScript 7 has no stable programmatic API, so `astro check` cannot run under it.
-  `frontend/` uses TypeScript 7 (`^7.0.2`) — the two front-end workspaces are intentionally
-  on different major TypeScript versions. Revisit the website pin when Astro supports
-  TypeScript 7.
+- **Both `frontend/` and `website/` TypeScript are pinned to `^6.0.2`** (resolving to
+  6.0.3). TypeScript 7 has no stable programmatic API, which breaks both consumers:
+  `astro check` cannot run under it, and `typescript-eslint` (used by `frontend/`'s ESLint
+  config) does not support it either. Revisit both pins when the ecosystem supports
+  TypeScript 7.1.
 - **ruff is pinned exactly**: `ruff==0.15.22` in `backend/pyproject.toml`'s `dev` dependency
   group. It is pre-1.0 and lint rules shift between minor releases.
 
