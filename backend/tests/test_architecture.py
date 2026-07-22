@@ -93,10 +93,24 @@ def scan_for_forbidden_imports(root: Path) -> list[str]:
             elif isinstance(node, ast.ImportFrom):
                 # Relative imports (`from . import x`) have module=None; they
                 # cannot refer to an external package, so skip them.
-                if node.module is not None and _is_forbidden(node.module):
+                if node.module is None:
+                    continue
+                if _is_forbidden(node.module):
                     violations.append(
                         f"{path.name}:{node.lineno}: imports forbidden module '{node.module}'"
                     )
+                    continue
+                # `from django.core import mail` never has "django.core.mail" as
+                # node.module — module is the parent ("django.core") and "mail"
+                # is only a NAME in node.names. Checking node.module alone misses
+                # this form entirely, so also check module+alias for each name,
+                # which is the effective fully-qualified module being imported.
+                for alias in node.names:
+                    qualified = f"{node.module}.{alias.name}"
+                    if _is_forbidden(qualified):
+                        violations.append(
+                            f"{path.name}:{node.lineno}: imports forbidden module '{qualified}'"
+                        )
 
     return violations
 
@@ -154,6 +168,55 @@ def test_the_forbidden_import_scan_detects_a_real_violation(tmp_path: Path) -> N
     )
 
 
+def test_the_forbidden_import_scan_catches_the_from_parent_import_child_form(
+    tmp_path: Path,
+) -> None:
+    """`from django.core import mail` must be caught, not just `from django.core.mail import x`.
+
+    For `from django.core import mail`, ast.ImportFrom.module is "django.core"
+    and "mail" is only a NAME in node.names — never a dotted string on its own.
+    A checker that only ever tests node.module against FORBIDDEN_MODULE_PREFIXES
+    misses this entirely: `_is_forbidden("django.core")` is False since only
+    "django.core.mail" (not all of "django.core") is forbidden. This was a real
+    hole: a domain module could `from django.core import mail; mail.send_mail(...)`
+    and both the AST scan and import-linter stayed silent.
+    """
+    (tmp_path / "violating.py").write_text(
+        "from django.core import mail\n",
+        encoding="utf-8",
+    )
+
+    violations = scan_for_forbidden_imports(tmp_path)
+
+    assert len(violations) == 1, violations
+    assert "django.core.mail" in violations[0]
+
+
+def test_the_forbidden_import_scan_does_not_over_forbid_legal_from_imports(
+    tmp_path: Path,
+) -> None:
+    """Fixing the `from parent import child` hole must not forbid all of `django.core`
+    or `django.db`, or a real domain would break.
+
+    `domains/accounts/models.py` depends on `from django.db import models` for
+    the ORM, and `django.core.exceptions` is a normal, allowed Django import —
+    only `django.core.mail` is forbidden, not all of `django.core`.
+    """
+    (tmp_path / "clean.py").write_text(
+        textwrap.dedent(
+            """
+            from django.db import models
+            from django.core import exceptions
+            """
+        ).lstrip(),
+        encoding="utf-8",
+    )
+
+    violations = scan_for_forbidden_imports(tmp_path)
+
+    assert not violations, violations
+
+
 def test_the_import_contract_actually_fails_on_a_violation() -> None:
     """Prove `lint-imports` bites too, by planting a violation and removing it.
 
@@ -179,4 +242,14 @@ def test_the_import_contract_actually_fails_on_a_violation() -> None:
         "lint-imports reported success while domains/ imported a vendor SDK. "
         "The contract in backend/pyproject.toml is not covering what it claims "
         f"to.\n\n{result.stdout}\n{result.stderr}"
+    )
+    # A non-zero exit is not proof lint-imports caught THIS violation — it is
+    # equally consistent with a config error, a missing package, or a typo in
+    # pyproject.toml. Assert the planted module is actually named in the
+    # output, so a broken contract can't hide behind an unrelated failure.
+    combined_output = result.stdout + result.stderr
+    assert "rest_framework_simplejwt" in combined_output, (
+        "lint-imports failed, but not for the planted violation — the offending "
+        "module name never appears in its output, so this failure may be "
+        f"unrelated to the contract under test.\n\n{combined_output}"
     )
