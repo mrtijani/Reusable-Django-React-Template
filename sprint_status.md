@@ -272,6 +272,33 @@ Task 15a then extends `/api/v1/auth/me/` with organization context.
   gets 401. Confirmed genuinely load-bearing by deliberately making `_resolve` fall
   through for non-members: 13 tests failed with 403 where they expect 404. Backend
   suite is now 249 tests. See `.superpowers/sdd/task-14-report.md`.
+- Task 14 review fixes (four findings, same branch): (1) `_resolve` in
+  `api/v1/permissions.py` had reimplemented the "an INVITED member is not a member"
+  predicate as its own queryset, duplicating what `domains.access.services.resolve_permissions`
+  already encoded — a future `Membership.Status` value could silently diverge the two.
+  Added `domains.access.services.is_active_member(*, user, organization) -> bool`, the
+  one place that rule now lives, and `_resolve` calls it instead of building a query.
+  Unit-tested for active, invited, non-member, and anonymous. (2) The CSRF regression
+  guard covered one non-org-scoped route (`POST /`). Parametrised a CSRF assertion over
+  the six unsafe org-scoped entries in `ENDPOINTS` (invite POST, member DELETE, member-role
+  PUT, roles POST, role PUT, role DELETE) using `APIClient(enforce_csrf_checks=True)`, so
+  a future view added on plain `APIView` fails this suite instead of passing it silently.
+  (3) The `ENDPOINTS` matrix's completeness claim was a comment, not a test. Added
+  `test_every_org_scoped_route_has_an_endpoints_matrix_entry`, which introspects
+  `api.v1.orgs.urls.urlpatterns` for every `<slug:slug>`-bearing route and asserts each
+  appears in `ENDPOINTS`; confirmed to fail by adding a throwaway routed endpoint (observed
+  `AssertionError: routes with no ENDPOINTS entry: {'/api/v1/orgs/{slug}/throwaway-probe/'}`),
+  then removed it. (4) `REST_FRAMEWORK` set no `DEFAULT_PERMISSION_CLASSES`, defaulting to
+  `AllowAny` — a future view that forgets `permission_classes` would be open by default. Set
+  the default to `IsAuthenticated`. Verified every view in the codebase already declares its
+  own `permission_classes` (including `RoleListView`'s per-method `get_permissions` override),
+  and that `drf-spectacular`'s schema/docs views set their own `AllowAny` via
+  `SERVE_PERMISSIONS` independent of this default — so no view needed changing. Added a test
+  asserting the default and a second constructing a bare `APIView` with no
+  `permission_classes` to prove it is rejected. 13 new tests; backend suite is now 262.
+  `scripts/test.sh` re-run clean, including the Playwright smoke test against
+  `GET /api/v1/health/`, confirming the default-deny change did not touch that endpoint's
+  explicit `AllowAny`.
 
 Phase 1's completed work is recorded in `sprint_history.md`.
 
@@ -334,7 +361,10 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 249 tests (185 plus 64 added in Task 14 — 38 covering the
+backend suite is at 262 tests (249 plus 13 added fixing Task 14's review findings — 4 for
+`is_active_member`, 6 parametrised CSRF assertions over the unsafe org-scoped endpoints, 1
+for `ENDPOINTS` matrix completeness, 2 for the default-deny permission posture). The 249
+figure was 185 plus 64 added in Task 14 — 38 covering the
 permission class and the 404-not-403 rule across every org-scoped endpoint, 26
 covering the endpoint surface itself). The 185 figure was 182 plus 3 added fixing Task
 13 review findings — a
