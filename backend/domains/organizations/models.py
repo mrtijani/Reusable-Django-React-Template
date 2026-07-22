@@ -10,8 +10,13 @@ django.http, django.shortcuts, django.views, django.urls, django.template,
 rest_framework, api, tasks, or integrations. See backend/tests/test_architecture.py.
 
 The user is referenced through settings.AUTH_USER_MODEL rather than by importing
-domains.accounts.models.User, so tenancy stays decoupled from the identity
-implementation and this app can be reused against a different user model.
+domains.accounts.models.User, so the FK itself and Django's model resolution stay
+decoupled from the identity implementation. domains/organizations/services.py does
+import the concrete User, but only for type annotations — django-stubs resolves
+these FKs concretely regardless of the runtime setting, so an AbstractBaseUser
+annotation fails mypy's disallow_untyped_defs checking. See AGENTS.md, "The user-model
+split: FKs vs. type annotations," for what that does and does not imply for reuse
+against a different user model.
 """
 
 from __future__ import annotations

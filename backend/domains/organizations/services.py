@@ -13,8 +13,9 @@ domains/access/services.py (which imports this app's models).
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Iterator
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils.text import slugify
 
 from domains.access import catalogue
@@ -53,22 +54,50 @@ _SYSTEM_ROLES: tuple[tuple[str, str, frozenset[str]], ...] = (
 _SLUG_FALLBACK = "org"
 
 
-def _unique_slug(name: str) -> str:
-    """Derive a URL-safe slug, appending a counter until it is free.
+def _slug_candidates(name: str) -> Iterator[str]:
+    """Yield the slug to try, then successive `-2`, `-3`, ... fallbacks.
+
+    A generator rather than a pre-computed list because the caller only needs
+    the next candidate when the previous one loses a race — see
+    `_create_with_unique_slug`.
+    """
+    base = slugify(name) or _SLUG_FALLBACK
+    yield base
+    suffix = 2
+    while True:
+        yield f"{base}-{suffix}"
+        suffix += 1
+
+
+def _create_with_unique_slug(*, name: str, now: dt.datetime) -> Organization:
+    """Create the Organization row with a slug that is actually free.
 
     The slug is the organization's identity in every org-scoped URL, so a
     collision is not a cosmetic problem — it would route one tenant's request at
     another's data. Names that slugify to nothing (non-Latin scripts, punctuation
     only) fall back to a generated slug rather than failing the registration that
     triggered them.
+
+    A pre-check with `.exists()` would leave a gap: two requests creating the
+    same name concurrently could both see the slug as free and then both insert,
+    with one of them surfacing a raw IntegrityError from the `unique=True`
+    constraint instead of a distinct slug. So the database constraint is treated
+    as the source of truth: each candidate is attempted inside its own
+    savepoint (nested `atomic()`, since this runs inside create_organization's
+    outer transaction), and a collision retries with the next candidate rather
+    than aborting the whole registration.
     """
-    base = slugify(name) or _SLUG_FALLBACK
-    candidate = base
-    suffix = 2
-    while Organization.objects.filter(slug=candidate).exists():
-        candidate = f"{base}-{suffix}"
-        suffix += 1
-    return candidate
+    for candidate in _slug_candidates(name):
+        try:
+            with transaction.atomic():
+                return Organization.objects.create(
+                    name=name.strip(),
+                    slug=candidate,
+                    created_at=now,
+                )
+        except IntegrityError:
+            continue
+    raise AssertionError("unreachable: _slug_candidates never terminates")
 
 
 def system_role(*, organization: Organization, name: str) -> Role:
@@ -89,11 +118,7 @@ def create_organization(
     with roles but no Owner, is unusable and unrecoverable through the product's
     own surface.
     """
-    organization = Organization.objects.create(
-        name=name.strip(),
-        slug=_unique_slug(name),
-        created_at=now,
-    )
+    organization = _create_with_unique_slug(name=name, now=now)
 
     roles: dict[str, Role] = {}
     for role_name, description, permissions in _SYSTEM_ROLES:
@@ -125,23 +150,48 @@ def _membership(*, organization: Organization, user: User) -> Membership:
     return membership
 
 
-def _other_active_owners(*, organization: Organization, excluding: Membership) -> int:
-    """Count active Owners other than this membership.
+def _locked_active_owners(*, organization: Organization) -> list[Membership]:
+    """Lock every ACTIVE Owner membership in this organization and return them.
 
-    Only ACTIVE memberships count. An invited Owner has accepted nothing and can
-    administer nothing, so treating one as cover would let the last real Owner
-    leave and strand the organization.
+    This is the row set the last-owner invariant depends on, so it is what gets
+    locked — not the Organization row itself. Locking the Organization would
+    serialize *every* membership and role write in the tenant behind a single
+    row, including ones that have nothing to do with ownership; locking the
+    Owner memberships serializes exactly the operations that can race each
+    other into zero Owners, and nothing else.
+
+    Without the lock (the bug this fixes): two transactions each removing or
+    demoting a DIFFERENT one of the last two Owners could each run
+    `.count()` under READ COMMITTED, each see "1 other active Owner", each pass
+    the check, and both commit — leaving zero Owners. `select_for_update()`
+    makes the second transaction block on the first's locked rows until it
+    commits, then re-read and see only one Owner left, exactly like
+    `domains.accounts.tokens.consume`'s fix for the same TOCTOU shape.
+
+    Materialized to a list (not left as a lazy queryset later `.count()`'d) so
+    the locking SELECT actually executes here, inside the caller's
+    `transaction.atomic()` block, rather than being deferred to whatever
+    later evaluates it.
     """
-    return (
-        Membership.objects.filter(
+    return list(
+        Membership.objects.select_for_update().filter(
             organization=organization,
             status=Membership.Status.ACTIVE,
             role__is_system=True,
             role__name=OWNER,
         )
-        .exclude(pk=excluding.pk)
-        .count()
     )
+
+
+def _other_active_owners(*, organization: Organization, excluding: Membership) -> int:
+    """Count active Owners other than this membership, holding a row lock.
+
+    Only ACTIVE memberships count. An invited Owner has accepted nothing and can
+    administer nothing, so treating one as cover would let the last real Owner
+    leave and strand the organization.
+    """
+    locked = _locked_active_owners(organization=organization)
+    return len([membership for membership in locked if membership.pk != excluding.pk])
 
 
 def _is_active_owner(membership: Membership) -> bool:

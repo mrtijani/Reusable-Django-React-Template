@@ -50,6 +50,29 @@ This is enforced by **two** tests in `backend/tests/test_architecture.py`:
 
 Both tests run as part of `pytest` (see Testing below) and will fail the build.
 
+### The user-model split: FKs vs. type annotations
+
+Model `ForeignKey`s to the user reference `settings.AUTH_USER_MODEL`, not
+`domains.accounts.models.User` — that is what keeps a tenancy or access-control app
+decoupled from the concrete identity implementation, and it is enforced the normal way:
+change `AUTH_USER_MODEL` and the FK still resolves.
+
+Service-layer *type annotations*, however, import the concrete `User`. This is not an
+inconsistency to be cleaned up: django-stubs resolves a `ForeignKey(settings.AUTH_USER_MODEL)`
+to the concrete model at the type level regardless of the runtime setting, so a parameter
+typed `AbstractBaseUser` fails mypy's `disallow_untyped_defs` checking the moment it is passed
+to anything expecting the concrete type. Typing the parameter as `User` is the only annotation
+that satisfies the type checker as currently configured.
+
+What this does and does not mean: it does not mean the FK is secretly coupled to `User` —
+the database constraint and Django's model resolution machinery never see the concrete class.
+It does mean that swapping `AUTH_USER_MODEL` for a different model is not purely a settings
+change: every service-layer signature typed `User` would need to be retyped (and would still
+hit the same django-stubs resolution issue against the new concrete model). That is a known,
+accepted cost of the current stubs setup, not a bug — do not "fix" it by loosening
+`disallow_untyped_defs`, adding `# type: ignore`, or churning annotations back to
+`AbstractBaseUser` without first resolving the stubs limitation itself.
+
 **Business rules live in `domains/`.** Not in views, serializers, Celery tasks, React
 components, or middleware. Those layers orchestrate; they do not decide. If you find
 yourself writing an `if` that encodes a business decision inside a view, it belongs in a

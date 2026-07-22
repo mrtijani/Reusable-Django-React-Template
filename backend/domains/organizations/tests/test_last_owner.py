@@ -8,6 +8,8 @@ whether the caller is an API view, the Django admin, or a management command.
 import datetime as dt
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from domains.accounts.models import User
 from domains.organizations import services
@@ -108,3 +110,35 @@ def test_promoting_a_member_to_owner_succeeds(org: Organization) -> None:
     membership = services.assign_role(organization=org, user=member, role=owner_role)
 
     assert membership.role.name == services.OWNER
+
+
+def test_last_owner_check_locks_the_owner_rows_for_update(org: Organization, owner: User) -> None:
+    """The last-owner count must guard its read-check-write with SELECT ... FOR UPDATE.
+
+    Without the lock, two concurrent transactions each removing or demoting a
+    DIFFERENT one of the last two Owners could each read "1 other active
+    Owner" under READ COMMITTED, both pass the check, and both commit —
+    leaving zero Owners. A true concurrency race isn't reproducible with
+    Django's single-threaded test client (each test runs in one transaction),
+    so — as with `domains.accounts.tokens.consume` — this asserts the real,
+    checkable property the fix relies on: the owner-counting query is a
+    locking read.
+    """
+    second = _join(org, "two@example.com", services.OWNER)
+
+    with CaptureQueriesContext(connection) as ctx:
+        services.remove_member(organization=org, user=owner)
+
+    assert not Membership.objects.filter(organization=org, user=owner).exists()
+    assert Membership.objects.filter(organization=org, user=second).exists()
+
+    owner_count_queries = [
+        q["sql"]
+        for q in ctx.captured_queries
+        if "organizations_membership" in q["sql"] and "status" in q["sql"]
+    ]
+    assert owner_count_queries, "expected remove_member() to query active Owner memberships"
+    assert any("FOR UPDATE" in sql.upper() for sql in owner_count_queries), (
+        "the active-Owner lookup must SELECT ... FOR UPDATE to make the "
+        "last-owner check-then-act atomic under concurrency"
+    )

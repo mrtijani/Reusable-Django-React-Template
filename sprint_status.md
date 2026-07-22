@@ -126,6 +126,31 @@ are complete. Next: Task 13 — invitations and role CRUD (`create_role`,
   `domains.accounts.models.User` directly for typing, matching the existing
   precedent in `domains/access/services.py` and every accounts test fixture. No
   behavioural change; only type annotations and imports differ from the brief.
+  Post-merge review found and fixed three issues, all addressed in the same
+  branch: (1) the last-owner check in `remove_member`/`assign_role` had a
+  TOCTOU race — two concurrent transactions each acting on a different one of
+  the last two Owners could each pass the count check and both commit,
+  stranding the organization with zero Owners. Fixed the same way as
+  `domains.accounts.tokens.consume`: `Membership.objects.select_for_update()`
+  now locks every ACTIVE Owner membership in the organization (not the
+  `Organization` row itself, which would over-serialize unrelated writes)
+  before counting, inside the existing `transaction.atomic()`. Proven with a
+  `CaptureQueriesContext` test asserting the query is `SELECT ... FOR UPDATE`,
+  confirmed to fail when the lock is removed. (2) `_unique_slug`'s `.exists()`
+  pre-check had the same TOCTOU shape for organization creation; two identical
+  names created concurrently could both pass the check and collide on the
+  slug's `unique=True` constraint, raising a raw `IntegrityError`. Replaced
+  with `_create_with_unique_slug`, which treats the database constraint as the
+  source of truth: each candidate slug is attempted in its own savepoint and a
+  collision retries with the next candidate, so no `IntegrityError` escapes
+  the domain. (3) Documented, in `AGENTS.md` ("The user-model split: FKs vs.
+  type annotations"), the now-twice-repeated convention that model FKs
+  reference `settings.AUTH_USER_MODEL` while service-layer type annotations
+  import the concrete `User` — and reconciled `organizations/models.py`'s
+  docstring, which had overstated the decoupling. See
+  `.superpowers/sdd/task-12-report.md`, "Fix: three review findings," for
+  full detail. Backend suite is now 157 tests (156 plus 1 new lock-assertion
+  test); no test was weakened or removed.
 
 Phase 1's completed work is recorded in `sprint_history.md`.
 
@@ -188,8 +213,9 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 156 tests (140 plus 16 added in Task 12: 8 for organization
-creation and system-role seeding, 8 for the last-owner rule). Note
+backend suite is at 157 tests (140 plus 16 added in Task 12 — 8 for organization
+creation and system-role seeding, 8 for the last-owner rule — plus 1 added in the
+Task 12 review-fix pass asserting the last-owner check locks its rows for update). Note
 that until Task 8 the suite had been running under
 `config.settings.dev` rather than `config.settings.test` — Compose exports
 `DJANGO_SETTINGS_MODULE`, and pytest-django ranks the environment above the
