@@ -77,6 +77,24 @@ DATABASES = {
 
 REDIS_URL = env("REDIS_URL", default="redis://redis:6379/0")
 
+# --- Cache ------------------------------------------------------------------
+# Django's default is LocMemCache, which is PER PROCESS. DRF's SimpleRateThrottle
+# keeps its counters in this cache, so under the default every extra worker
+# multiplies the effective rate limit and a restart forgets all of it — a login
+# throttle that is not shared is not a throttle. Redis is already in the stack.
+#
+# Database 3 deliberately: 0 is REDIS_URL's general-purpose database, 1 is the
+# Celery broker and 2 the result backend. Sharing one would let a routine cache
+# flush destroy queued tasks.
+CACHE_URL = env("CACHE_URL", default="redis://redis:6379/3")
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": CACHE_URL,
+    }
+}
+
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://redis:6379/1")
 CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="redis://redis:6379/2")
 CELERY_TASK_TRACK_STARTED = True
