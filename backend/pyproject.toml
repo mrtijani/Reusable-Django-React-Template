@@ -1,0 +1,68 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "Django backend for the project template"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "django>=5.2,<5.3",
+    "djangorestframework>=3.17,<3.18",
+    "celery[redis]>=5.6,<5.7",
+    "psycopg[binary]>=3.3,<3.4",
+    "django-environ>=0.14,<0.15",
+    "django-cors-headers>=4.6,<5.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-django>=4.12,<4.13",
+    "ruff==0.15.22",
+    "mypy>=2.3,<3.0",
+    "django-stubs>=5.1",
+    "djangorestframework-stubs>=3.15",
+    "import-linter>=2.13",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+python_files = ["test_*.py"]
+testpaths = ["domains", "api", "tasks", "tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "DJ"]
+
+[tool.mypy]
+python_version = "3.13"
+plugins = ["mypy_django_plugin.main"]
+warn_unused_ignores = true
+disallow_untyped_defs = true
+exclude = ["migrations/"]
+
+[tool.django-stubs]
+django_settings_module = "config.settings.test"
+
+# --- Architectural boundaries. Enforced as a test in Task 6. ---------------
+[tool.importlinter]
+root_package = "."
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Domains must not depend on delivery, infrastructure, or HTTP layers"
+type = "forbidden"
+source_modules = ["domains"]
+forbidden_modules = [
+    "api",
+    "tasks",
+    "integrations",
+    "django.http",
+    "rest_framework",
+]
+
+[[tool.importlinter.contracts]]
+name = "Layers are ordered: delivery above domains"
+type = "layers"
+layers = ["api | tasks", "domains"]
