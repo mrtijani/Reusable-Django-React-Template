@@ -104,8 +104,10 @@ recorded and observable — never swallowed.
 - Follow the existing patterns in the file you are editing.
 - Prefer small, focused modules. A file that has grown to do several unrelated things
   should be split as part of the work that touches it.
-- No environment-varying value is hardcoded. Read it from the environment and document it
-  in `.env.example`.
+- No environment-varying value is hardcoded. Read it from the environment, document it in
+  `.env.example`, and confirm it actually reaches the service that reads it (`docker compose
+  exec -T backend printenv | grep <VAR>` after `docker compose up -d --force-recreate`) — a
+  variable is not delivered just because it is documented.
 - `config/settings/prod.py` fails loudly on missing secrets. Keep it that way.
 - Host ports are environment-configurable, not hardcoded: `BACKEND_PORT`, `FRONTEND_PORT`,
   `WEBSITE_PORT`, `POSTGRES_PORT_HOST`, and `REDIS_PORT_HOST` in `.env` (see
@@ -185,7 +187,8 @@ A change is done when all of the following are true:
 
 - [ ] The code works and follows the architecture rules above.
 - [ ] Tests are written and `scripts/test.sh` passes in full.
-- [ ] `.env.example` documents any new environment variable.
+- [ ] `.env.example` documents any new environment variable, and it is confirmed to actually
+      reach the process that reads it — documenting it is not enough.
 - [ ] `sprint_status.md` is updated to reflect the new state.
 
 Updating `sprint_status.md` is part of implementing the change, not a follow-up chore.
