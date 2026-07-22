@@ -27,9 +27,18 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# --ds, NOT the DJANGO_SETTINGS_MODULE ini key. pytest-django resolves the
+# settings module as --ds > $DJANGO_SETTINGS_MODULE > ini key, and Compose
+# exports DJANGO_SETTINGS_MODULE=config.settings.dev into the backend container
+# from .env. With only the ini key set, the environment silently won the whole
+# test suite ran against DEV settings: CELERY_TASK_ALWAYS_EAGER was never on,
+# the fast password hasher was never used, and tests shared the dev Redis cache.
+# --ds outranks the environment, so the intent here actually holds.
+addopts = ["--ds=config.settings.test"]
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py"]
-testpaths = ["domains", "api", "tasks", "tests"]
+# integrations/ was missing, so integrations/tests/ never ran at all.
+testpaths = ["domains", "api", "tasks", "integrations", "tests"]
 
 [tool.ruff]
 line-length = 100
