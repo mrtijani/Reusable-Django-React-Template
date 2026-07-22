@@ -101,6 +101,19 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "api.v1.errors.api_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": ["api.v1.authentication.CookieJWTAuthentication"],
+    # No DEFAULT_THROTTLE_CLASSES: throttling is opted into per view, because a
+    # blanket throttle on every endpoint is the kind of default that gets
+    # removed wholesale the first time it inconveniences someone.
+    "DEFAULT_THROTTLE_RATES": {
+        "login_ip": "20/min",
+        "login_email": "5/min",
+        "register_ip": "10/hour",
+        "register_email": "3/hour",
+        "password_reset_ip": "10/hour",
+        "password_reset_email": "3/hour",
+        "verification_ip": "20/hour",
+        "verification_email": "5/hour",
+    },
 }
 
 # The generated schema is the API's published contract, so it is described here
@@ -148,6 +161,18 @@ AUTH_COOKIE_DOMAIN = env("AUTH_COOKIE_DOMAIN", default=None)
 # The refresh cookie is path-scoped so it is not attached to ordinary API calls
 # and therefore is not exposed on every request.
 AUTH_COOKIE_REFRESH_PATH = env("AUTH_COOKIE_REFRESH_PATH", default="/api/v1/auth/refresh/")
+
+# --- Links emailed to users -------------------------------------------------
+# These point at the React app, not the API: the user clicks into a screen that
+# then posts the token back here.
+PUBLIC_APP_URL = env("PUBLIC_APP_URL", default="http://localhost:5173")
+EMAIL_VERIFICATION_URL = env("EMAIL_VERIFICATION_URL", default=f"{PUBLIC_APP_URL}/verify")
+PASSWORD_RESET_URL = env("PASSWORD_RESET_URL", default=f"{PUBLIC_APP_URL}/reset-password")
+
+# Origins trusted to submit unsafe requests. Django checks this before the CSRF
+# token, so a missing entry rejects every POST with a bare 403 and no clue why.
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORIGINS)
+CORS_ALLOW_CREDENTIALS = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
