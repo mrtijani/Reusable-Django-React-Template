@@ -187,6 +187,10 @@ AUTH_COOKIE_REFRESH_PATH = env("AUTH_COOKIE_REFRESH_PATH", default="/api/v1/auth
 PUBLIC_APP_URL = env("PUBLIC_APP_URL", default="http://localhost:5173")
 EMAIL_VERIFICATION_URL = env("EMAIL_VERIFICATION_URL", default=f"{PUBLIC_APP_URL}/verify")
 PASSWORD_RESET_URL = env("PASSWORD_RESET_URL", default=f"{PUBLIC_APP_URL}/reset-password")
+# A setting rather than request.build_absolute_uri(): the invitation link must
+# land on the React app, and the API's own host is frequently not that host
+# (internal Compose name, private load-balancer address, different domain).
+INVITATION_URL = env("INVITATION_URL", default=f"{PUBLIC_APP_URL}/invitations/accept")
 
 # Origins trusted to submit unsafe requests. Django checks this before the CSRF
 # token, so a missing entry rejects every POST with a bare 403 and no clue why.

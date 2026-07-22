@@ -34,6 +34,7 @@ from domains.accounts.errors import (
 from domains.accounts.models import User
 from integrations.email.queued import QueuedEmailSender
 
+from ..csrf import CsrfProtectedAPIView
 from ..throttling import (
     LoginEmailThrottle,
     LoginIpThrottle,
@@ -45,7 +46,6 @@ from ..throttling import (
     VerificationIpThrottle,
 )
 from .cookies import clear_auth_cookies, set_auth_cookies
-from .csrf import CsrfProtectedAPIView
 from .exceptions import (
     EmailAlreadyRegisteredError,
     EmailNotVerifiedError,

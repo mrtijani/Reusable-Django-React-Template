@@ -3,7 +3,7 @@
 simplejwt's JWTAuthentication expects `Authorization: Bearer <token>`. That
 requires JavaScript to hold the token, which means an XSS bug can exfiltrate a
 session. Storing it in an httpOnly cookie removes that path, at the cost of
-making CSRF protection mandatory — see api/v1/auth/csrf.py.
+making CSRF protection mandatory — see api/v1/csrf.py.
 
 Only the token's *location* changes here. Signature verification, expiry, and
 user lookup remain simplejwt's, which is the code that should own them.
