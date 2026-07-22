@@ -13,11 +13,13 @@ endpoint whose authorization nobody checked.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Iterable
 
 import pytest
 from rest_framework.test import APIClient
 
+from api.v1.orgs import urls as orgs_urls
 from domains.access import catalogue
 from domains.accounts.models import User
 from domains.organizations import services
@@ -239,6 +241,32 @@ def test_each_endpoint_refuses_an_anonymous_caller(
     assert response.status_code == 401
 
 
+def _route_to_path_template(route: str) -> str:
+    """Turn a urls.py route like "<slug:slug>/members/<int:user_id>/" into the
+    ENDPOINTS-style template "/api/v1/orgs/{slug}/members/{user_id}/"."""
+    converted = re.sub(r"<[^:>]+:(\w+)>", r"{\1}", route)
+    return f"/api/v1/orgs/{converted}"
+
+
+def test_every_org_scoped_route_has_an_endpoints_matrix_entry() -> None:
+    """Makes the docstring's claim true: a route added to orgs/urls.py without a
+    matrix entry must fail here, not pass silently.
+
+    Only org-scoped routes (those carrying the `<slug:slug>` segment) are in
+    scope — `/`, `/permissions/` are not tenant-scoped and are covered by their
+    own dedicated tests above.
+    """
+    org_scoped_routes = {
+        _route_to_path_template(str(pattern.pattern))
+        for pattern in orgs_urls.urlpatterns
+        if "<slug:slug>" in str(pattern.pattern)
+    }
+    matrix_paths = {path for _, path, _ in ENDPOINTS}
+
+    missing = org_scoped_routes - matrix_paths
+    assert not missing, f"routes with no ENDPOINTS entry: {missing}"
+
+
 def test_the_catalogue_endpoint_requires_authentication(client: APIClient) -> None:
     assert client.get("/api/v1/orgs/permissions/").status_code == 401
 
@@ -258,5 +286,34 @@ def test_unsafe_org_requests_require_a_csrf_token(org: Organization, owner: User
     strict.force_authenticate(user=owner)
 
     response = strict.post("/api/v1/orgs/", {"name": "New Co"}, format="json")
+
+    assert response.status_code == 403
+
+
+UNSAFE_ENDPOINTS = [
+    (method, path, required) for method, path, required in ENDPOINTS if method != "get"
+]
+UNSAFE_IDS = [f"{method}-{path}" for method, path, _ in UNSAFE_ENDPOINTS]
+
+
+@pytest.mark.parametrize(("method", "path", "required"), UNSAFE_ENDPOINTS, ids=UNSAFE_IDS)
+def test_each_unsafe_org_scoped_endpoint_requires_a_csrf_token(
+    org: Organization, owner: User, method: str, path: str, required: str
+) -> None:
+    """The single-route CSRF regression guard above proves the mechanism works;
+    this proves every unsafe org-scoped view actually inherits it. A view added
+    on plain APIView/GenericAPIView instead of the Csrf-protected base classes
+    would pass every other test in this file and only fail here.
+
+    `enforce_csrf_checks=True` is what makes Django's CSRF middleware actually
+    run in tests — APIClient disables it by default.
+    """
+    strict = APIClient(enforce_csrf_checks=True)
+    strict.force_authenticate(user=owner)
+    role = services.system_role(organization=org, name=services.MEMBER)
+
+    response = getattr(strict, method)(
+        _url(path, org=org, user_id=owner.pk, role_id=role.pk), {}, format="json"
+    )
 
     assert response.status_code == 403
