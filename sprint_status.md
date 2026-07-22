@@ -12,8 +12,9 @@ record. Phase 2 adds authentication, organizations, and RBAC on top of that skel
 
 ## Current priority
 
-Task 8 (auth endpoints) is complete. Move on to Task 9 per
-`.superpowers/sdd/task-9-brief.md`.
+Part A (Tasks 1-9, backend identity core) is complete. Task 10 (organizations models)
+is complete, opening Part B. Next: Task 11 — the permission catalogue and
+`resolve_permissions`, per `.superpowers/sdd/task-11-brief.md`.
 
 ## Completed
 
@@ -52,8 +53,37 @@ Task 8 (auth endpoints) is complete. Move on to Task 9 per
   Throttles (`api/v1/throttling.py`) are keyed on IP *and* email, with rates in
   `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` so operators can tune them without a code
   change. Adds `EMAIL_VERIFICATION_URL`, `PASSWORD_RESET_URL`, and
-  `CSRF_TRUSTED_ORIGINS` to `.env.example`. See `.superpowers/sdd/task-8-report.md`,
-  which records one import-contract exemption that needs a decision.
+  `CSRF_TRUSTED_ORIGINS` to `.env.example`. See `.superpowers/sdd/task-8-report.md`.
+  An import-contract exemption added during this task was rejected and replaced: the
+  queued email adapter now dispatches by task name via the Celery registry, so
+  `integrations/email/queued.py` imports nothing from `tasks` and the contract passes
+  with zero exemptions.
+- Task 9: Made the provider-boundary rule executable. `domains/**` can no longer import
+  `jwt`, `celery`, `rest_framework_simplejwt` (import-linter contract), or
+  `django.core.mail`, `smtplib` (the AST test in `backend/tests/test_architecture.py`,
+  which covers what import-linter cannot express: external subpackages and stdlib).
+  Both the `import x` and `from x import y` forms are caught — the scan previously
+  missed `from django.core import mail` entirely. `AGENTS.md` no longer claims the
+  boundary is unenforced. This closes the gap `sprint_history.md` flagged before
+  Phase 3 introduces Paystack.
+- Task 10: Added the `domains/organizations` app — `Organization`, `Membership`,
+  `Role`, `RolePermission`, `Invitation`. Models only: role seeding, the last-owner
+  rule, the permission catalogue, and invitation logic belong to Tasks 11-13. The
+  three uniqueness constraints (`Membership` user+organization, `Role` org+name,
+  `RolePermission` role+permission) are enforced by the database and proven by tests
+  that assert `IntegrityError`, not Python-level behaviour. `Invitation` deliberately
+  does not reuse `domains.accounts.models.TokenBase`, whose `user` FK is non-null —
+  an invitation is keyed on an email address that may have no account yet.
+- Environment delivery (not a numbered task): `compose.yaml` enumerated backend
+  environment variables by hand, so **none** of Phase 2's settings reached any
+  container — `EMAIL_HOST`, `EMAIL_BACKEND_ADAPTER`, every `AUTH_COOKIE_*` and `JWT_*`
+  value was documented in `.env.example` and inert. An operator configuring SMTP would
+  still have had reset links written to stdout. `backend`, `celery-worker`, and
+  `celery-beat` now take `env_file`, with `environment:` retained only for per-service
+  overrides so `RUN_MIGRATIONS` stays backend-only. `scripts/test.sh` and
+  `scripts/test.ps1` gained a guard that fails when a documented variable does not
+  reach the container. The root cause was `AGENTS.md`'s Definition of Done, which
+  asked only that a variable be *documented*; it now requires delivery.
 
 Phase 1's completed work is recorded in `sprint_history.md`.
 
@@ -67,8 +97,34 @@ None.
 
 ## Acceptance conditions
 
-Phase 1's acceptance conditions, re-verified with the stack running from a clean state
-(`docker compose down -v && docker compose up -d --build`) as part of Task 16:
+Phase 2's acceptance conditions, from the spec. None are certified yet — Task 21 closes
+out the phase and verifies them from a clean state.
+
+- [ ] A user can register, receive a verification email through the `EmailSender`
+      interface, verify, and log in
+- [ ] Registration creates an organization with the registrant as Owner
+- [ ] `access` and `refresh` cookies are httpOnly; an unsafe request without
+      `X-CSRFToken` is rejected
+- [ ] A refresh rotates the token and blacklists the previous one; a replayed refresh
+      token is rejected
+- [ ] An org admin can create a custom role, assign catalogue permissions, and assign
+      that role to a member
+- [ ] An endpoint requiring a permission the caller lacks returns 403; an endpoint for
+      an organization the caller does not belong to returns 404
+- [ ] Removing the last active Owner of an organization is refused by the domain service
+- [ ] Password reset requests return 204 for both known and unknown addresses
+- [ ] Auth endpoints are rate limited
+- [ ] The React app protects routes, renders permission-gated UI, and manages members
+      and roles
+- [ ] The import contract fails the build if a domain module imports a vendor SDK
+- [ ] `.env.example` documents every new environment variable *and* it reaches the
+      service that reads it
+- [ ] `scripts/test.sh` passes in full, including the Playwright end-to-end flow
+
+### Phase 1's acceptance conditions
+
+Re-verified with the stack running from a clean state
+(`docker compose down -v && docker compose up -d --build`) as part of Phase 1's Task 16:
 
 - [x] `cp .env.example .env && docker compose up` brings all seven services healthy —
   postgres, redis, backend, celery-worker report `healthy`; celery-beat, frontend, website
@@ -89,8 +145,12 @@ Phase 1's acceptance conditions, re-verified with the stack running from a clean
 
 ## Test status
 
-`scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack, verified
-from a clean `docker compose down -v` state as part of Phase 1 close-out (Task 16).
+`scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
+backend suite is at 123 tests. Note that until Task 8 the suite had been running under
+`config.settings.dev` rather than `config.settings.test` — Compose exports
+`DJANGO_SETTINGS_MODULE`, and pytest-django ranks the environment above the
+`DJANGO_SETTINGS_MODULE` ini key. `addopts = ["--ds=config.settings.test"]` now pins it,
+and `integrations` was added to `testpaths`, where 13 tests had never run at all.
 
 ```bash
 docker compose up -d
