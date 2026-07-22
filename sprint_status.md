@@ -12,8 +12,8 @@ record. Phase 2 adds authentication, organizations, and RBAC on top of that skel
 
 ## Current priority
 
-Task 7 (cookie-based JWT authentication) is complete. Move on to Task 8 per
-`.superpowers/sdd/task-8-brief.md`.
+Task 8 (auth endpoints) is complete. Move on to Task 9 per
+`.superpowers/sdd/task-9-brief.md`.
 
 ## Completed
 
@@ -38,6 +38,22 @@ Task 7 (cookie-based JWT authentication) is complete. Move on to Task 8 per
   lifetimes, `SameSite`, and `Secure` are environment-driven (see `.env.example`) for
   Task 8's cookie-setting views to consume. `rest_framework_simplejwt.token_blacklist`
   is installed and migrated. See `.superpowers/sdd/task-7-report.md` for full detail.
+- Task 8: Exposed eleven endpoints under `/api/v1/auth/` — `csrf/`, `register/`,
+  `verify-email/`, `resend-verification/`, `login/`, `logout/`, `refresh/`, `me/`,
+  `change-password/`, `forgot-password/`, `reset-password/`. Views are orchestrators
+  only: validate payload shape, call one `domains.accounts.services` function,
+  translate the domain error to an HTTP status, set or clear cookies. Tokens are
+  returned in httpOnly cookies and never in a response body, so CSRF protection is
+  mandatory — every unsafe endpoint inherits `CsrfProtectedAPIView`, and `csrf/`
+  seeds the readable `csrftoken` cookie a cold browser needs before its first POST.
+  `forgot-password/` and `resend-verification/` always answer 204 so neither is an
+  account-enumeration oracle. Logout blacklists the refresh token rather than merely
+  clearing cookies, and password reset clears cookies so it ends existing sessions.
+  Throttles (`api/v1/throttling.py`) are keyed on IP *and* email, with rates in
+  `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` so operators can tune them without a code
+  change. Adds `EMAIL_VERIFICATION_URL`, `PASSWORD_RESET_URL`, and
+  `CSRF_TRUSTED_ORIGINS` to `.env.example`. See `.superpowers/sdd/task-8-report.md`,
+  which records one import-contract exemption that needs a decision.
 
 Phase 1's completed work is recorded in `sprint_history.md`.
 
