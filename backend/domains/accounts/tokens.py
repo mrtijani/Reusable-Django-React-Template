@@ -10,6 +10,8 @@ import datetime as dt
 import hashlib
 import secrets
 
+from django.db import transaction
+
 from .errors import InvalidToken
 from .models import TokenBase, User
 
@@ -51,17 +53,30 @@ def consume[T: TokenBase](model: type[T], *, raw_token: str, now: dt.datetime) -
 
     Unknown, expired, and already-used tokens all raise the same error, so
     neither the caller nor an attacker can tell them apart.
+
+    The lookup and the write happen inside one atomic transaction with the
+    row locked via SELECT ... FOR UPDATE. Without the lock, two requests that
+    present the same raw token concurrently (a doubled password-reset submit,
+    a retried email-verification click) could both read used_at as None
+    before either writes it, and both would be treated as a valid, single
+    use of a token that is supposed to be spent exactly once. The lock makes
+    the second caller wait for the first to commit its write, so it then
+    observes used_at already set and takes the same InvalidToken path as any
+    other already-used token — no new state, no distinguishable behaviour.
     """
-    try:
-        row = model._default_manager.get(token_hash=hash_token(raw_token))  # noqa: SLF001
-    except model.DoesNotExist as exc:
-        raise InvalidToken("Unknown token.") from exc
+    with transaction.atomic():
+        try:
+            row = model._default_manager.select_for_update().get(  # noqa: SLF001
+                token_hash=hash_token(raw_token),
+            )
+        except model.DoesNotExist as exc:
+            raise InvalidToken("Unknown token.") from exc
 
-    if row.used_at is not None:
-        raise InvalidToken("Token already used.")
-    if row.expires_at <= now:
-        raise InvalidToken("Token expired.")
+        if row.used_at is not None:
+            raise InvalidToken("Token already used.")
+        if row.expires_at <= now:
+            raise InvalidToken("Token expired.")
 
-    row.used_at = now
-    row.save(update_fields=["used_at"])
-    return row
+        row.used_at = now
+        row.save(update_fields=["used_at"])
+        return row
