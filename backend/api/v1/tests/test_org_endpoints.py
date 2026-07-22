@@ -80,9 +80,7 @@ def test_the_catalogue_is_a_wrapped_object_not_a_page(client: APIClient) -> None
     assert all({"permission", "label"} == set(row) for row in body["permissions"])
 
 
-def test_listing_returns_only_my_active_organizations(
-    client: APIClient, org: Organization
-) -> None:
+def test_listing_returns_only_my_active_organizations(client: APIClient, org: Organization) -> None:
     other_owner = _verified("x@example.com")
     services.create_organization(name="Globex", owner=other_owner, now=T0)
 
@@ -95,9 +93,7 @@ def test_listing_returns_only_my_active_organizations(
 def test_listing_excludes_organizations_i_am_only_invited_to(
     client: APIClient, org: Organization, owner: User
 ) -> None:
-    other = services.create_organization(
-        name="Globex", owner=_verified("x@example.com"), now=T0
-    )
+    other = services.create_organization(name="Globex", owner=_verified("x@example.com"), now=T0)
     Membership.objects.create(
         user=owner,
         organization=other,
@@ -125,9 +121,7 @@ def test_creating_an_organization_without_a_name_is_400(client: APIClient) -> No
     assert response.json()["error"]["code"] == "validation_error"
 
 
-def test_the_detail_endpoint_returns_my_permissions(
-    client: APIClient, org: Organization
-) -> None:
+def test_the_detail_endpoint_returns_my_permissions(client: APIClient, org: Organization) -> None:
     response = client.get(f"/api/v1/orgs/{org.slug}/")
 
     assert response.status_code == 200
@@ -163,9 +157,7 @@ def test_inviting_with_a_foreign_role_is_404(
 ) -> None:
     """A role id from another tenant must not be usable, and must not be
     confirmable either — hence 404 rather than 400."""
-    other = services.create_organization(
-        name="Globex", owner=_verified("x@example.com"), now=T0
-    )
+    other = services.create_organization(name="Globex", owner=_verified("x@example.com"), now=T0)
     foreign = services.system_role(organization=other, name=services.MEMBER)
 
     response = client.post(
@@ -218,9 +210,7 @@ def test_a_member_can_be_removed(client: APIClient, org: Organization) -> None:
     assert not Membership.objects.filter(organization=org, user=member).exists()
 
 
-def test_removing_someone_who_is_not_a_member_is_404(
-    client: APIClient, org: Organization
-) -> None:
+def test_removing_someone_who_is_not_a_member_is_404(client: APIClient, org: Organization) -> None:
     stranger = _verified("stranger@example.com")
 
     response = client.delete(f"/api/v1/orgs/{org.slug}/members/{stranger.pk}/")
@@ -250,9 +240,7 @@ def test_a_role_can_be_assigned_to_a_member(client: APIClient, org: Organization
     assert response.json()["role"]["name"] == services.ADMIN
 
 
-def test_demoting_the_last_owner_is_409(
-    client: APIClient, org: Organization, owner: User
-) -> None:
+def test_demoting_the_last_owner_is_409(client: APIClient, org: Organization, owner: User) -> None:
     member_role = services.system_role(organization=org, name=services.MEMBER)
 
     response = client.put(
@@ -274,9 +262,7 @@ def test_assigning_a_foreign_role_is_404(client: APIClient, org: Organization) -
         status=Membership.Status.ACTIVE,
         joined_at=T0,
     )
-    other = services.create_organization(
-        name="Globex", owner=_verified("x@example.com"), now=T0
-    )
+    other = services.create_organization(name="Globex", owner=_verified("x@example.com"), now=T0)
     foreign = services.system_role(organization=other, name=services.ADMIN)
 
     response = client.put(
@@ -288,9 +274,7 @@ def test_assigning_a_foreign_role_is_404(client: APIClient, org: Organization) -
     assert response.status_code == 404
 
 
-def test_roles_are_listable_with_their_permissions(
-    client: APIClient, org: Organization
-) -> None:
+def test_roles_are_listable_with_their_permissions(client: APIClient, org: Organization) -> None:
     response = client.get(f"/api/v1/orgs/{org.slug}/roles/")
 
     assert response.status_code == 200
@@ -302,9 +286,7 @@ def test_roles_are_listable_with_their_permissions(
 def test_roles_from_other_organizations_are_not_listed(
     client: APIClient, org: Organization
 ) -> None:
-    other = services.create_organization(
-        name="Globex", owner=_verified("x@example.com"), now=T0
-    )
+    other = services.create_organization(name="Globex", owner=_verified("x@example.com"), now=T0)
     services.create_role(organization=other, name="Secret", permissions=[])
 
     response = client.get(f"/api/v1/orgs/{org.slug}/roles/")
@@ -351,9 +333,7 @@ def test_a_custom_role_can_be_updated(client: APIClient, org: Organization) -> N
     assert response.json()["permissions"] == ["org.roles.view"]
 
 
-def test_a_system_role_cannot_be_updated_over_http(
-    client: APIClient, org: Organization
-) -> None:
+def test_a_system_role_cannot_be_updated_over_http(client: APIClient, org: Organization) -> None:
     role = services.system_role(organization=org, name=services.OWNER)
 
     response = client.put(
@@ -389,9 +369,7 @@ def test_a_role_still_in_use_cannot_be_deleted(client: APIClient, org: Organizat
     assert response.json()["error"]["code"] == "role_in_use"
 
 
-def test_a_role_from_another_organization_is_404(
-    client: APIClient, org: Organization
-) -> None:
+def test_a_role_from_another_organization_is_404(client: APIClient, org: Organization) -> None:
     other_owner = _verified("x@example.com")
     other = services.create_organization(name="Globex", owner=other_owner, now=T0)
     foreign = services.system_role(organization=other, name=services.MEMBER)

@@ -36,9 +36,7 @@ def _verified(email: str) -> User:
     return user
 
 
-def _member_holding(
-    *, organization: Organization, email: str, permissions: Iterable[str]
-) -> User:
+def _member_holding(*, organization: Organization, email: str, permissions: Iterable[str]) -> User:
     """Add an active member whose custom role holds exactly these permissions."""
     user = _verified(email)
     role = services.create_role(

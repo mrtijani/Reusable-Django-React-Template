@@ -12,10 +12,12 @@ record. Phase 2 adds authentication, organizations, and RBAC on top of that skel
 
 ## Current priority
 
-Part A (Tasks 1-9, backend identity core) is complete. Tasks 10-13 (organizations
-models, the permission catalogue, organization creation with the last-owner rule, and
-invitations/role CRUD) are complete. Next: Task 14 — `HasOrgPermission` and the org
-endpoints, per `.superpowers/sdd/task-14-brief.md`.
+Part A (Tasks 1-9, backend identity core) is complete. Tasks 10-14 (organizations
+models, the permission catalogue, organization creation with the last-owner rule,
+invitations/role CRUD, and the org-scoped HTTP surface with `HasOrgPermission`) are
+complete. Next: Task 15 — registration creates an organization, and pending
+invitations convert on registration, per `.superpowers/sdd/task-15-brief.md`.
+Task 15a then extends `/api/v1/auth/me/` with organization context.
 
 ## Completed
 
@@ -216,6 +218,61 @@ endpoints, per `.superpowers/sdd/task-14-brief.md`.
   membership-upsert-race). See `.superpowers/sdd/task-13-report.md`, "Fix: three
   review findings."
 
+- Task 14: Exposed the organizations domain over HTTP. `api/v1/permissions.py` adds
+  `HasOrgPermission(permission)` — a factory returning a `BasePermission` *subclass*,
+  because DRF's `get_permissions` instantiates every entry in `permission_classes`, so
+  a configured instance placed there would be called rather than used. The class
+  decides nothing: it resolves the URL's `<slug>` to an ACTIVE membership and defers to
+  `domains.access.services.has_permission`. The 404-versus-403 rule is enforced there
+  once, for every org-scoped endpoint: a non-existent organization, an organization the
+  caller does not belong to, and an organization the caller is only *invited* to all
+  return a byte-identical 404, because a 403 would confirm the organization exists and
+  turn slug guessing into tenant enumeration. 403 means only "you are a member and lack
+  this specific permission". `get_organization(request)` hands the view the row the
+  permission class already resolved, so a view cannot authorize one organization and
+  then operate on another.
+  Nine endpoints under `/api/v1/orgs/`: `GET/POST /`, `GET permissions/`,
+  `GET <slug>/`, `GET <slug>/members/`, `POST <slug>/members/invite/`,
+  `DELETE <slug>/members/<user_id>/`, `PUT <slug>/members/<user_id>/role/`,
+  `GET/POST <slug>/roles/`, `PUT/DELETE <slug>/roles/<role_id>/`. `permissions/` is
+  routed before `<slug:slug>/` or the slug pattern swallows it, and it returns
+  `{"permissions": [...]}` — a wrapped object, deliberately unpaginated, because a
+  code-declared vocabulary is not a queryset and a page 2 nobody fetches would silently
+  hide permissions from the role editor. Assigning a role to a member is gated on
+  `org.roles.manage`; there is deliberately no `org.members.manage` permission, since
+  deciding what a role means and deciding who holds it are the same power.
+  Views are orchestrators: validate payload shape, call one domain service, translate
+  the refusal. `api/v1/orgs/exceptions.py` is the whole mapping, subclassing
+  `CodedAPIException` exactly as `api/v1/auth/exceptions.py` does — `last_owner_removal`,
+  `system_role_immutable`, `role_in_use`, `already_a_member` (409, since the request is
+  well-formed and the caller authorized; the conflict is about organization state),
+  `invalid_invitation` (400), `not_a_member` (404), `unknown_permission` (400). Those
+  classes always send their own `default_detail` and never the domain's message:
+  `InvalidInvitation` carries different text for the unknown / expired /
+  already-accepted / wrong-recipient cases, and forwarding it would rebuild the
+  invitation-probing oracle the uniform exception type exists to prevent.
+  Deviations from the brief, both deliberate: (1) The brief's Step 8 asked to extend a
+  `{exception: (status, code)}` table in `api/v1/errors.py`. No such table exists —
+  Task 6 established `CodedAPIException` subclasses instead — so the organizations
+  errors follow that precedent. (2) The brief's views inherited plain
+  `APIView`/`GenericAPIView`. With cookie authentication that is a CSRF hole, which
+  `api/v1/auth/csrf.py` explicitly warns against, so `csrf.py` was promoted to
+  `api/v1/csrf.py` (it is an API-wide rule, not an auth-package one), gained
+  `CsrfProtectedGenericAPIView`, and every org view inherits one of the two. A test
+  asserts an unsafe org request without `X-CSRFToken` is rejected. (3) The invitation
+  link is built from a new `INVITATION_URL` setting (delivered via `.env.example` and
+  `env_file`), not `request.build_absolute_uri()` — the link must land on the React
+  app, and the API's own host frequently is not that host. `QueuedEmailSender` is
+  injected, matching `api/v1/auth/views.py`, so an unreachable mail provider cannot
+  stall an invite.
+  64 new tests. The authorization matrix is parametrised over all nine org-scoped
+  endpoints and asserts three things for each: a member holding every permission
+  *except* the required one gets 403 (granting all-but-one, so a view wired to a
+  plausible-but-wrong permission fails), a non-member gets 404, and an anonymous caller
+  gets 401. Confirmed genuinely load-bearing by deliberately making `_resolve` fall
+  through for non-members: 13 tests failed with 403 where they expect 404. Backend
+  suite is now 249 tests. See `.superpowers/sdd/task-14-report.md`.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -277,7 +334,10 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 185 tests (182 plus 3 added fixing Task 13 review findings — a
+backend suite is at 249 tests (185 plus 64 added in Task 14 — 38 covering the
+permission class and the 404-not-403 rule across every org-scoped endpoint, 26
+covering the endpoint surface itself). The 185 figure was 182 plus 3 added fixing Task
+13 review findings — a
 reinvite-supersedes-the-earlier-token test, a case-insensitive acceptance test, and a
 membership-upsert-race test). The 182 prior figure is 157 plus 25 added in Task 13 —
 15 for invitations including the locking-read assertion, 10 for role CRUD and

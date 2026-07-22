@@ -188,9 +188,7 @@ class OrganizationDetailView(CsrfProtectedAPIView):
 
     def get(self, request: Request, slug: str) -> Response:
         organization = get_organization(request)
-        return Response(
-            OrganizationSerializer(_org_payload(organization, _caller(request))).data
-        )
+        return Response(OrganizationSerializer(_org_payload(organization, _caller(request))).data)
 
 
 class MemberListView(CsrfProtectedGenericAPIView):
@@ -278,9 +276,7 @@ class MemberRoleView(CsrfProtectedAPIView):
         role = _own_role(organization, form.validated_data["role_id"])
 
         try:
-            membership = org_services.assign_role(
-                organization=organization, user=user, role=role
-            )
+            membership = org_services.assign_role(organization=organization, user=user, role=role)
         except org_errors.NotAMember as exc:
             raise NotAMemberError from exc
         except org_errors.LastOwnerRemoval as exc:
