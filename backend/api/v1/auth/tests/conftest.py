@@ -8,13 +8,16 @@ themselves are proven in domains/accounts/tests/.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from rest_framework.test import APIClient
+
+from config.celery import app as celery_app
+from integrations.email.queued import _SEND_EMAIL_TASK_NAME
 
 User = get_user_model()
 
@@ -34,9 +37,15 @@ def client() -> APIClient:
 
 @pytest.fixture
 def outbox() -> Iterator[mock.MagicMock]:
-    """Intercept the Celery enqueue so tests can read the emailed link."""
-    with mock.patch("integrations.email.queued.send_email_task") as task:
-        yield task
+    """Intercept the Celery enqueue so tests can read the emailed link.
+
+    QueuedEmailSender resolves the task from Celery's registry by name at call
+    time, so there is no module-level symbol to patch. We swap the registry
+    entry itself, which is the exact object the adapter will look up — a mock
+    stationed anywhere else would not observe what the adapter actually does.
+    """
+    with mock.patch.dict(celery_app.tasks, {_SEND_EMAIL_TASK_NAME: mock.MagicMock()}):
+        yield cast(mock.MagicMock, celery_app.tasks[_SEND_EMAIL_TASK_NAME])
 
 
 def link_token(outbox: mock.MagicMock, marker: str) -> str:
