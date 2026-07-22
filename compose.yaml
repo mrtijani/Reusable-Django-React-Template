@@ -28,7 +28,7 @@ services:
     ports:
       # Bound to loopback: the dev credentials are weak by design, so the
       # database must not be reachable from the local network.
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT_HOST:-5432}:5432"
     healthcheck:
       # -d and -U make this fail correctly when the role or database is wrong,
       # rather than reporting healthy against the default postgres database.
@@ -42,7 +42,7 @@ services:
     image: redis:8-alpine
     ports:
       # Redis has no authentication configured; loopback only.
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PORT_HOST:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -52,7 +52,10 @@ services:
   backend:
     build:
       context: ./backend
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # The ONLY service that migrates. See backend/entrypoint.sh.
+      RUN_MIGRATIONS: "true"
     volumes:
       - ./backend:/app
       # Anonymous volume keeps the image's virtualenv from being shadowed by
@@ -61,7 +64,7 @@ services:
     ports:
       # Loopback only: DEBUG=True leaks tracebacks and settings. Drop the
       # 127.0.0.1 prefix only if you deliberately need LAN access.
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
