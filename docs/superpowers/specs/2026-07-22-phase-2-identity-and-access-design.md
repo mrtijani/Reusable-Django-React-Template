@@ -43,6 +43,45 @@ needs it.
 | Frontend depth | Auth + org management shell | Coherent, unstyled placeholders a product replaces. Not a design system. |
 | Social/OAuth login | Out of scope | PRD asks only for future extensibility, which the domain seam provides. |
 
+## Amendments (2026-07-22, post-approval)
+
+Writing the implementation plan surfaced four points where the approved design
+was wrong or underspecified. All four are resolved here; the sections below
+already reflect them.
+
+1. **`domains/organizations` imports `domains/access`, not the reverse only.**
+   §1 claimed "`access` imports `organizations`; nothing but the delivery layer
+   imports `access`." That is not achievable: seeding the Owner role requires
+   every catalogue permission, and role CRUD must validate against the
+   catalogue. Resolved by making `domains/access/catalogue.py` a **leaf module**
+   that imports nothing from `domains/` — `organizations/services.py` imports the
+   catalogue, and `access/services.py` imports `organizations/models.py`. No
+   module-level cycle, but the dependency is mutual at package granularity.
+   `domains/organizations` also imports `domains/accounts` for token hashing and
+   the `EmailSender` protocol; that direction is one-way and stays that way.
+
+2. **The session endpoint is `/api/v1/auth/me/`, not `/api/v1/me/`.** §7 named
+   the latter. Everything else in the auth namespace is under `/auth/`, and
+   splitting one endpoint out of it buys nothing.
+
+3. **`/auth/me/` accepts `?organization=<slug>`.** The design specified org
+   context as a URL path segment for org-scoped *resources* but never said how
+   the switcher rescopes the session. `/auth/me/` is the session itself, not an
+   org-scoped resource, so it takes the slug as a query parameter selecting
+   which membership `permissions` resolves against. Requesting an organization
+   the user does not belong to returns 404, consistent with §3.
+
+4. **A CSRF bootstrap endpoint is required.** §4 assumed the frontend can read
+   the `csrftoken` cookie, but Django only sets that cookie when a view requests
+   the token. On a cold browser it is absent, so the first login POST would be
+   rejected. `GET /api/v1/auth/csrf/` exists to mint it.
+
+Additionally, `smtplib` and `django.core.mail` cannot go in the import-linter
+contract as §1 implied — import-linter rejects subpackages of external packages
+and does not cover stdlib. They are enforced by the AST test in
+`backend/tests/test_architecture.py` instead, which is the same split Phase 1
+used for `django.http`.
+
 ## 1. Backend architecture
 
 ### Domain decomposition
