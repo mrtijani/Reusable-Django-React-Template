@@ -273,6 +273,73 @@ def _require_own_role(*, organization: Organization, role: Role) -> None:
         raise NotAMember(f"Role {role.pk} does not belong to {organization.slug}.")
 
 
+def _supersede_pending_invitations(*, organization: Organization, email: str) -> list[int]:
+    """Lock and delete any prior pending invitation for this (organization, email).
+
+    Locked with `select_for_update()` before deletion, the same pattern as
+    `accept_invitation` and the last-owner rule above: without the lock, two
+    concurrent callers superseding-and-recreating for the same address could
+    each read the same prior row as "still there" before either deletes it.
+
+    Returns the superseded primary keys only so callers/tests can observe that
+    something was in fact replaced; the caller does not otherwise need them.
+    """
+    stale_ids = list(
+        Invitation.objects.select_for_update()
+        .filter(organization=organization, email=email, accepted_at__isnull=True)
+        .values_list("pk", flat=True)
+    )
+    if stale_ids:
+        Invitation.objects.filter(pk__in=stale_ids).delete()
+    return stale_ids
+
+
+def _create_invitation_superseding_pending(
+    *,
+    organization: Organization,
+    email: str,
+    role: Role,
+    invited_by: User | None,
+    now: dt.datetime,
+    raw_token: str,
+) -> Invitation:
+    """Create the new Invitation row, first invalidating any prior pending one.
+
+    Superseding rather than reusing: resending an invitation is a request for a
+    fresh, revocable link. Reusing the existing token would mean "resend" does
+    nothing observable, and would leave `revoke_invitation` unable to kill an
+    old link once a new one has been issued for the same address — exactly the
+    gap this fixes. At most one live token may exist per (organization, email)
+    at any time.
+
+    A pre-check via `_supersede_pending_invitations` followed by an unguarded
+    `create()` would still leave a gap for the case that call cannot cover: two
+    concurrent invite_member calls for an address with NO existing pending
+    invitation both find nothing to lock, and only the database catches the
+    loser. `uniq_pending_invitation_per_org_and_email` (a partial unique
+    constraint on rows where `accepted_at IS NULL`) is that backstop, so this
+    retries once on IntegrityError exactly like `_create_with_unique_slug`
+    above: on retry, `select_for_update()` now finds and supersedes the
+    winner's freshly committed row.
+    """
+    for _ in range(2):
+        try:
+            with transaction.atomic():
+                _supersede_pending_invitations(organization=organization, email=email)
+                return Invitation.objects.create(
+                    organization=organization,
+                    email=email,
+                    role=role,
+                    token_hash=hash_token(raw_token),
+                    expires_at=now + INVITATION_LIFETIME,
+                    invited_by=invited_by,
+                    created_at=now,
+                )
+        except IntegrityError:
+            continue
+    raise AssertionError("unreachable: invite_member retry exhausted")
+
+
 @transaction.atomic
 def invite_member(
     *,
@@ -293,6 +360,10 @@ def invite_member(
     it does not, the Invitation alone stands, and converts when that address
     registers.
 
+    Re-inviting a still-pending address supersedes the earlier invitation: see
+    `_create_invitation_superseding_pending`. At most one live token can exist
+    per (organization, email) at any time.
+
     Only the hash is stored; the plaintext exists only in the email.
     """
     _require_own_role(organization=organization, role=role)
@@ -307,23 +378,34 @@ def invite_member(
         raise AlreadyAMember(f"{normalised} is already a member of {organization.slug}.")
 
     raw_token = secrets.token_urlsafe(32)
-    invitation = Invitation.objects.create(
+    invitation = _create_invitation_superseding_pending(
         organization=organization,
         email=normalised,
         role=role,
-        token_hash=hash_token(raw_token),
-        expires_at=now + INVITATION_LIFETIME,
         invited_by=invited_by,
-        created_at=now,
+        now=now,
+        raw_token=raw_token,
     )
 
     user = User.objects.filter(email=normalised).first()
     if user is not None:
-        Membership.objects.update_or_create(
-            organization=organization,
-            user=user,
-            defaults={"role": role, "status": Membership.Status.INVITED},
-        )
+        try:
+            with transaction.atomic():
+                Membership.objects.update_or_create(
+                    organization=organization,
+                    user=user,
+                    defaults={"role": role, "status": Membership.Status.INVITED},
+                )
+        except IntegrityError:
+            # Lost a genuine concurrency race to another writer creating the same
+            # (user, organization) membership between our lookup and our insert.
+            # The constraint is the source of truth here, same as the slug and
+            # invitation races above: the row that won is what should carry this
+            # invite's role, so update it in place rather than raising a raw
+            # IntegrityError out of the domain.
+            Membership.objects.filter(organization=organization, user=user).update(
+                role=role, status=Membership.Status.INVITED
+            )
 
     send_email.send(
         to=normalised,

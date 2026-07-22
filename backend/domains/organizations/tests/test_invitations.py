@@ -1,9 +1,10 @@
 """Invitation issue, acceptance, and revocation."""
 
 import datetime as dt
+from unittest import mock
 
 import pytest
-from django.db import connection
+from django.db import IntegrityError, connection
 from django.test.utils import CaptureQueriesContext
 
 from domains.accounts.models import User
@@ -189,6 +190,89 @@ def test_accept_invitation_locks_the_row_for_update(org: Organization, owner: Us
     assert any("FOR UPDATE" in sql.upper() for sql in lookup_queries), (
         "accept_invitation() must select the invitation row FOR UPDATE to make "
         "the read-check-write atomic under concurrency"
+    )
+
+
+def test_reinviting_a_pending_address_supersedes_the_earlier_token(
+    org: Organization, owner: User
+) -> None:
+    """A "resend invitation" click must kill the earlier link, not add a second one.
+
+    Without superseding, two independently-valid tokens exist for the same
+    address, and revoking whichever row an admin can see leaves the other one
+    accepted-able forever.
+    """
+    sender = FakeEmailSender()
+    _invite(org, owner, sender)
+    first_raw = _token_from(sender.last.body)
+
+    _invite(org, owner, sender)
+    second_raw = _token_from(sender.last.body)
+
+    assert Invitation.objects.filter(organization=org, email="invitee@example.com").count() == 1, (
+        "re-inviting a still-pending address must leave exactly one Invitation row"
+    )
+
+    user = User.objects.create_user(email="invitee@example.com", password="pw-12345")
+
+    with pytest.raises(InvalidInvitation):
+        services.accept_invitation(raw_token=first_raw, user=user, now=T0)
+
+    membership = services.accept_invitation(raw_token=second_raw, user=user, now=T0)
+    assert membership.status == Membership.Status.ACTIVE
+
+
+def test_acceptance_matches_the_invited_email_case_insensitively(
+    org: Organization, owner: User
+) -> None:
+    """`User.email` is stored lowercased and `Invitation.email` is normalised at
+    creation, but nothing previously proved the two actually line up at
+    acceptance time — a regression in either normalisation path would silently
+    break acceptance for anyone invited with a mixed-case address."""
+    sender = FakeEmailSender()
+    _invite(org, owner, sender, email="Foo@Example.com")
+    raw = _token_from(sender.last.body)
+    user = User.objects.create_user(email="foo@example.com", password="pw-12345")
+
+    membership = services.accept_invitation(raw_token=raw, user=user, now=T0)
+
+    assert membership.status == Membership.Status.ACTIVE
+
+
+def test_membership_upsert_race_does_not_leak_a_raw_integrity_error(
+    org: Organization, owner: User
+) -> None:
+    """A genuine concurrency race on the (user, organization) upsert inside
+    invite_member must be absorbed, not surfaced as a raw IntegrityError — the
+    same "catch and update in place" handling Task 12 gave the slug race.
+
+    A real race is not reproducible with Django's single-threaded test client,
+    so `update_or_create` is forced to raise the exact error a losing writer
+    would see, and this asserts invite_member survives it and the membership
+    still ends up in the state the invite intended.
+    """
+    user = User.objects.create_user(email="invitee@example.com", password="pw-12345")
+    sender = FakeEmailSender()
+    admin_role = services.system_role(organization=org, name=services.ADMIN)
+
+    # Stands in for the other transaction that already committed by the time
+    # ours tried to insert: its row already exists, which is exactly what turns
+    # a concurrent update_or_create() insert into a unique-constraint violation.
+    Membership.objects.create(
+        organization=org, user=user, role=admin_role, status=Membership.Status.INVITED
+    )
+
+    with mock.patch(
+        "domains.organizations.services.Membership.objects.update_or_create",
+        side_effect=IntegrityError("duplicate key value violates unique constraint"),
+    ):
+        _invite(org, owner, sender)
+
+    membership = Membership.objects.get(organization=org, user=user)
+    assert membership.status == Membership.Status.INVITED
+    assert membership.role.name == services.MEMBER, (
+        "invite_member's except-branch must update the winning row to this invite's "
+        "role rather than leaving whatever role the race's winner had"
     )
 
 

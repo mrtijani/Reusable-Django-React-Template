@@ -1,6 +1,7 @@
 """Custom role management, and the immutability of the seeded ones."""
 
 import pytest
+from django.db import IntegrityError, transaction
 
 from domains.access import catalogue
 from domains.accounts.models import User
@@ -90,7 +91,7 @@ def test_a_role_still_held_by_a_member_is_not_deletable(org: Organization) -> No
 
 def test_role_names_are_unique_within_an_organization(org: Organization) -> None:
     services.create_role(organization=org, name="Editor", permissions=["org.view"])
-    with pytest.raises(Exception):  # noqa: B017 — only guarantees "raises", not which error
+    with pytest.raises(IntegrityError), transaction.atomic():
         services.create_role(organization=org, name="Editor", permissions=["org.view"])
 
 

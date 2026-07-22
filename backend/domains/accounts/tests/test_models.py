@@ -2,6 +2,7 @@
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 
 pytestmark = pytest.mark.django_db
 
@@ -28,7 +29,7 @@ def test_password_is_hashed_not_stored() -> None:
 
 def test_email_is_unique_case_insensitively() -> None:
     User.objects.create_user(email="dup@example.com", password="pw-12345")
-    with pytest.raises(Exception):  # noqa: B017 — the brief only guarantees "raises", not which error
+    with pytest.raises(IntegrityError), transaction.atomic():
         User.objects.create_user(email="DUP@example.com", password="pw-12345")
 
 

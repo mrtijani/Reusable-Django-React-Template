@@ -172,6 +172,20 @@ class Invitation(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # Backstop for the race select_for_update() in
+            # domains.organizations.services._create_invitation_superseding_pending
+            # cannot cover on its own: two concurrent invite_member calls for an
+            # address with no existing pending invitation both find nothing to
+            # lock. This constraint is what makes the loser fail loudly (as an
+            # IntegrityError the service retries) instead of both succeeding and
+            # leaving two live tokens for the same address.
+            models.UniqueConstraint(
+                fields=["organization", "email"],
+                condition=models.Q(accepted_at__isnull=True),
+                name="uniq_pending_invitation_per_org_and_email",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.email} -> {self.organization.slug}"

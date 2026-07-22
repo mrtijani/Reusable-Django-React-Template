@@ -186,6 +186,36 @@ endpoints, per `.superpowers/sdd/task-14-brief.md`.
   behavioural change. Backend suite is now 182 tests (157 plus 25 new — 15 invitation
   including the lock-assertion, 10 role). See `.superpowers/sdd/task-13-report.md`.
 
+- Task 13 review fixes: closed a gap where re-inviting a still-pending address created
+  a second, independently-valid `Invitation` token — `revoke_invitation` only revokes
+  the row it is handed, so an admin revoking the invitation they can see left an
+  earlier token live and acceptable. `invite_member` now supersedes (deletes) any
+  prior pending invitation for the same `(organization, email)` pair before creating
+  the new one, holding `select_for_update()` on the affected rows exactly like
+  `accept_invitation` and the last-owner rule. A partial unique constraint,
+  `uniq_pending_invitation_per_org_and_email` (on rows where `accepted_at IS NULL`),
+  backstops the one race `select_for_update()` cannot cover on its own — two
+  concurrent first-ever invites for an address with nothing yet to lock — and
+  `invite_member` retries once on the resulting `IntegrityError`, the same pattern
+  `_create_with_unique_slug` established in Task 12. The `Membership` upsert inside
+  `invite_member` now also catches `IntegrityError` from the `(user, organization)`
+  unique constraint and updates the winning row in place instead of letting a raw
+  `IntegrityError` escape the domain. Also fixed every `pytest.raises(Exception)` in
+  the backend (three: `domains/organizations/tests/test_roles.py`,
+  `domains/accounts/tests/test_models.py`, `backend/tests/test_settings.py`) — each
+  now asserts the specific exception the code raises (`IntegrityError` for the two
+  constraint tests; `RuntimeError`, `MissingSecretError`'s stable base class not
+  redefined by `importlib.reload()`, for the settings tests) and the now-redundant
+  `noqa: B017` comments were removed. Both fixes were confirmed to genuinely bite:
+  the new supersede test fails against the old unconditional-create behaviour (with
+  the DB constraint even catching it as a raw `IntegrityError`, since the constraint
+  alone already closes part of the gap), and
+  `test_role_names_are_unique_within_an_organization` fails with "DID NOT RAISE
+  IntegrityError" when its constraint is removed. Backend suite is now 185 tests (182
+  plus 3 new — reinvite-supersedes, case-insensitive acceptance,
+  membership-upsert-race). See `.superpowers/sdd/task-13-report.md`, "Fix: three
+  review findings."
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -247,8 +277,11 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 182 tests (157 plus 25 added in Task 13 — 15 for invitations
-including the locking-read assertion, 10 for role CRUD and system-role immutability).
+backend suite is at 185 tests (182 plus 3 added fixing Task 13 review findings — a
+reinvite-supersedes-the-earlier-token test, a case-insensitive acceptance test, and a
+membership-upsert-race test). The 182 prior figure is 157 plus 25 added in Task 13 —
+15 for invitations including the locking-read assertion, 10 for role CRUD and
+system-role immutability.
 Note that until Task 8 the suite had been running under
 `config.settings.dev` rather than `config.settings.test` — Compose exports
 `DJANGO_SETTINGS_MODULE`, and pytest-django ranks the environment above the
