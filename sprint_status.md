@@ -12,10 +12,10 @@ record. Phase 2 adds authentication, organizations, and RBAC on top of that skel
 
 ## Current priority
 
-Part A (Tasks 1-9, backend identity core) is complete. Tasks 10-12 (organizations
-models, the permission catalogue, and organization creation with the last-owner rule)
-are complete. Next: Task 13 — invitations and role CRUD (`create_role`,
-`set_role_permissions`, `delete_role`), per `.superpowers/sdd/task-13-brief.md`.
+Part A (Tasks 1-9, backend identity core) is complete. Tasks 10-13 (organizations
+models, the permission catalogue, organization creation with the last-owner rule, and
+invitations/role CRUD) are complete. Next: Task 14 — `HasOrgPermission` and the org
+endpoints, per `.superpowers/sdd/task-14-brief.md`.
 
 ## Completed
 
@@ -152,6 +152,40 @@ are complete. Next: Task 13 — invitations and role CRUD (`create_role`,
   full detail. Backend suite is now 157 tests (156 plus 1 new lock-assertion
   test); no test was weakened or removed.
 
+- Task 13: Extended `domains/organizations/services.py` with invitations and custom
+  role management: `invite_member`, `accept_invitation`, `revoke_invitation`,
+  `create_role`, `set_role_permissions`, `delete_role`, and `INVITATION_LIFETIME`
+  (14 days). Invitation tokens reuse `domains.accounts.tokens.hash_token` — already
+  public since Task 2 for exactly this reason — rather than a second SHA-256 call
+  site; `Invitation` cannot subclass `TokenBase` because its `user` FK is non-null and
+  an invitation is keyed on an email address that may have no account yet. Inviting an
+  address with an existing account creates a `Membership` in `INVITED` status
+  alongside the `Invitation` row; an unknown address gets only the `Invitation`, which
+  converts on registration (Task 15). `accept_invitation` verifies the accepting
+  user's email matches the invited address, refusing a leaked link claimed by a
+  different account. Role writes (`create_role`, `set_role_permissions`) validate
+  every permission against `domains.access.catalogue.validate_all`, so a typo is a
+  write-time error, not a permission that silently grants nothing forever. System
+  roles (`is_system=True`) are immutable — `set_role_permissions` and `delete_role`
+  both raise `SystemRoleImmutable` — so Owner can never be edited into losing
+  `org.delete` and locking every human out.
+  Concurrency: `accept_invitation` has the identical time-of-check/time-of-use shape
+  already fixed twice this phase (`tokens.consume`, the last-owner rule). Two
+  concurrent callers presenting the same raw token could both read `accepted_at` as
+  `None` before either writes it, double-accepting a single-use invitation. Fixed with
+  `Invitation.objects.select_for_update()` inside the existing `transaction.atomic()`,
+  proven by a `CaptureQueriesContext` test asserting the lookup is `SELECT ... FOR
+  UPDATE`; confirmed to fail when the lock is removed. Also confirmed by deliberate
+  removal that the single-use test and the system-role-immutability test genuinely
+  fail without their respective protections (not passing for the wrong reason).
+  Deviation from the brief, matching the Task 12 precedent: `invited_by` and `user`
+  parameters are typed `domains.accounts.models.User`, not
+  `django.contrib.auth.base_user.AbstractBaseUser`, and test fixtures/imports follow
+  suit — django-stubs resolves `Membership.user`/`Invitation.invited_by` to the
+  concrete `User` regardless of annotation, so `AbstractBaseUser` fails mypy. No
+  behavioural change. Backend suite is now 182 tests (157 plus 25 new — 15 invitation
+  including the lock-assertion, 10 role). See `.superpowers/sdd/task-13-report.md`.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -213,10 +247,9 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 157 tests (140 plus 16 added in Task 12 — 8 for organization
-creation and system-role seeding, 8 for the last-owner rule — plus 1 added in the
-Task 12 review-fix pass asserting the last-owner check locks its rows for update). Note
-that until Task 8 the suite had been running under
+backend suite is at 182 tests (157 plus 25 added in Task 13 — 15 for invitations
+including the locking-read assertion, 10 for role CRUD and system-role immutability).
+Note that until Task 8 the suite had been running under
 `config.settings.dev` rather than `config.settings.test` — Compose exports
 `DJANGO_SETTINGS_MODULE`, and pytest-django ranks the environment above the
 `DJANGO_SETTINGS_MODULE` ini key. `addopts = ["--ds=config.settings.test"]` now pins it,
