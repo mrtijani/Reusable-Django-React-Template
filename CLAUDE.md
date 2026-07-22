@@ -4,9 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-This repository is **pre-implementation**. It contains only [docs/reusable-project-template.md](docs/reusable-project-template.md) — the PRD. There is no code, no Docker setup, no dependency manifests, and it is not yet a git repository.
+Phase 1 (Project Foundation) is complete. The repository contains a working walking
+skeleton: seven Compose services, a layered Django backend with an enforced import
+contract, a React frontend, an Astro website, Celery worker and beat, and a full test
+suite.
 
-Do not document build/test/lint commands here speculatively. As each stack lands, replace the relevant "Planned" section below with the commands that actually work.
+Next: Phase 2 — Identity and Access. Read `sprint_status.md` for the current priority.
 
 ## What is being built
 
@@ -58,6 +61,39 @@ Build in this order; later phases assume the earlier ones:
 4. **Communications** — in-app notifications, email, user preferences, background delivery.
 5. **Production readiness** — health checks, logging, security review, deployment docs, performance review, validation against a real sample product.
 
-## Planned commands
+## Commands
 
-None yet. Once the Docker environment exists, the primary entry point is expected to be the root `compose.yaml`; record the actual invocations here at that point, including how to run a single backend test.
+All commands assume the stack is running (`docker compose up -d`) and are run from the
+repository root.
+
+```bash
+cp .env.example .env          # first-time setup
+docker compose up -d --build  # start all seven services
+docker compose ps             # check service health
+docker compose logs -f backend
+docker compose down -v        # stop and destroy volumes
+
+bash scripts/test.sh          # full quality gate (POSIX)
+powershell -File scripts/test.ps1   # full quality gate (Windows)
+```
+
+Backend-specific, run inside the container:
+
+```bash
+docker compose exec backend pytest                                  # whole suite
+docker compose exec backend pytest domains/health/tests/test_services.py -v   # one file
+docker compose exec backend pytest domains/health/tests/test_services.py::test_report_is_immutable -v  # one test
+docker compose exec backend python manage.py migrate
+docker compose exec backend python manage.py makemigrations
+docker compose exec backend ruff check --fix .
+docker compose exec backend mypy .
+```
+
+Frontend and website:
+
+```bash
+docker compose exec frontend pnpm test        # vitest
+docker compose exec frontend pnpm typecheck
+docker compose exec website pnpm check        # astro check
+cd frontend && pnpm test:e2e                  # Playwright, against the running stack
+```
