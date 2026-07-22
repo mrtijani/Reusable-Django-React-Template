@@ -27,14 +27,18 @@ def _task_module_names() -> list[str]:
 
     This is passed to autodiscover_tasks as its `packages` argument, which
     Celery accepts as a CALLABLE specifically so it can be evaluated lazily:
-    with the default force=False, autodiscover_tasks defers calling this
-    function until the app finalizes (worker/beat startup, or the first
-    access to app.tasks) rather than calling it at import time. That means
-    `import config.celery` never imports tasks/demo.py or any other task
-    module as a side effect — the module list is only computed, and the
-    modules only imported, when Celery actually needs to finalize the task
-    registry. The import of `tasks` itself is deferred to inside this
-    function for the same reason: nothing at module scope touches tasks/.
+    with the default force=False, autodiscover_tasks only connects this
+    function to the `import_modules` signal instead of calling it, and that
+    signal is only sent when something calls
+    `app.loader.import_default_modules()` — which real worker, beat, and
+    `celery` CLI processes do once at startup. That means `import
+    config.celery` never imports tasks/demo.py or any other task module as a
+    side effect; the module list is only computed, and the modules only
+    imported, when a real Celery process actually boots (see
+    tasks/tests/test_discovery.py, which reproduces that boot step
+    explicitly to test this honestly). The import of `tasks` itself is
+    deferred to inside this function for the same reason: nothing at module
+    scope touches tasks/.
 
     Walking the package with pkgutil (instead of a hand-maintained list)
     means a future tasks/billing.py is discovered automatically, with
