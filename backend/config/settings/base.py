@@ -25,6 +25,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "drf_spectacular",
+    "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "domains.accounts",
 ]
@@ -99,6 +100,7 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "api.v1.errors.api_exception_handler",
+    "DEFAULT_AUTHENTICATION_CLASSES": ["api.v1.authentication.CookieJWTAuthentication"],
 }
 
 # The generated schema is the API's published contract, so it is described here
@@ -116,6 +118,36 @@ CORS_ALLOWED_ORIGINS = env.list(
     "CORS_ALLOWED_ORIGINS",
     default=["http://localhost:5173", "http://localhost:4321"],
 )
+
+import datetime as dt  # noqa: E402  (grouped with the JWT settings it serves)
+
+# --- Session tokens ---------------------------------------------------------
+# Short access tokens keep the damage window small; long refresh tokens keep
+# users logged in. Rotation plus blacklisting is what turns a stateless JWT into
+# something that can actually be revoked at logout.
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": dt.timedelta(minutes=env.int("JWT_ACCESS_LIFETIME_MINUTES", 15)),
+    "REFRESH_TOKEN_LIFETIME": dt.timedelta(days=env.int("JWT_REFRESH_LIFETIME_DAYS", 14)),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "UPDATE_LAST_LOGIN": False,
+    "SIGNING_KEY": SECRET_KEY,
+    "AUTH_HEADER_TYPES": ("Bearer",),
+}
+
+# --- Auth cookies -----------------------------------------------------------
+# Both cookies are httpOnly and set by the delivery layer only. SameSite=Lax
+# requires the app and the API to be same-site in production (app.example.com
+# and api.example.com); hosting them on different registrable domains forces
+# SameSite=None and materially weakens the CSRF story. See .env.example.
+AUTH_COOKIE_ACCESS_NAME = env("AUTH_COOKIE_ACCESS_NAME", default="access")
+AUTH_COOKIE_REFRESH_NAME = env("AUTH_COOKIE_REFRESH_NAME", default="refresh")
+AUTH_COOKIE_SECURE = env.bool("AUTH_COOKIE_SECURE", default=False)
+AUTH_COOKIE_SAMESITE = env("AUTH_COOKIE_SAMESITE", default="Lax")
+AUTH_COOKIE_DOMAIN = env("AUTH_COOKIE_DOMAIN", default=None)
+# The refresh cookie is path-scoped so it is not attached to ordinary API calls
+# and therefore is not exposed on every request.
+AUTH_COOKIE_REFRESH_PATH = env("AUTH_COOKIE_REFRESH_PATH", default="/api/v1/auth/refresh/")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

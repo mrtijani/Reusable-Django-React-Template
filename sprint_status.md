@@ -12,8 +12,8 @@ record. Phase 2 adds authentication, organizations, and RBAC on top of that skel
 
 ## Current priority
 
-Task 1 (custom email-identified `User` model) is complete. Move on to Task 2 per
-`.superpowers/sdd/task-2-brief.md`.
+Task 7 (cookie-based JWT authentication) is complete. Move on to Task 8 per
+`.superpowers/sdd/task-8-brief.md`.
 
 ## Completed
 
@@ -24,6 +24,20 @@ Task 1 (custom email-identified `User` model) is complete. Move on to Task 2 per
   `.superpowers/sdd/task-1-report.md` for full detail. This required destroying the
   Phase 1 database volume (`docker compose down -v`) — Django cannot swap
   `AUTH_USER_MODEL` on a database already migrated with `auth.User`.
+- Tasks 2-6: password/verification tokens, authentication/password services,
+  registration and verification, the email provider boundary, and the shared API
+  foundation (error envelope, pagination, OpenAPI). See
+  `.superpowers/sdd/task-{2..6}-report.md`.
+- Task 7: Added cookie-based JWT authentication. `djangorestframework-simplejwt`
+  (5.5.1) issues short-lived (15 min) access and long-lived (14 day) refresh tokens,
+  with `ROTATE_REFRESH_TOKENS`/`BLACKLIST_AFTER_ROTATION` so logout genuinely revokes
+  a session. `api.v1.authentication.CookieJWTAuthentication` reads the access token
+  from the `access` httpOnly cookie only — the `Authorization` header is never
+  consulted, closing the XSS token-exfiltration path. All token/cookie logic lives in
+  `api/v1/`; `domains.accounts` remains unaware tokens or cookies exist. Cookie names,
+  lifetimes, `SameSite`, and `Secure` are environment-driven (see `.env.example`) for
+  Task 8's cookie-setting views to consume. `rest_framework_simplejwt.token_blacklist`
+  is installed and migrated. See `.superpowers/sdd/task-7-report.md` for full detail.
 
 Phase 1's completed work is recorded in `sprint_history.md`.
 

@@ -105,6 +105,14 @@ recorded and observable — never swallowed.
   This exists because all three racing `migrate` on first boot crashed with
   `MigrationSchemaMissing` (Django's advisory lock does not cover initial table creation).
   Do not add `RUN_MIGRATIONS: "true"` to the worker or beat environment.
+- Adding a backend dependency is a two-step change, not one: (1) edit
+  `backend/pyproject.toml` and run `uv lock` locally, committing the updated
+  `backend/uv.lock` — the Dockerfile runs `uv sync --locked`, which fails closed on a
+  lockfile that doesn't match `pyproject.toml`; and (2) recreate the container with
+  `docker compose build backend && docker compose up -d backend --force-recreate -V`
+  — a plain `up -d` reuses the previous container's anonymous `/app/.venv` volume,
+  which shadows the freshly built image's virtualenv and leaves the new package
+  missing, surfacing as a confusing `ModuleNotFoundError` instead of a build failure.
 - pnpm supply-chain settings in `frontend/pnpm-workspace.yaml`
   (`minimumReleaseAgeExclude`) and `website/pnpm-workspace.yaml` (`allowBuilds: esbuild:
   true`) are deliberate, narrow exceptions with a documented reason in each file. Do not add
