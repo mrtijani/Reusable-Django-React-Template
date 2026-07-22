@@ -71,3 +71,31 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def is_verified(self) -> bool:
         return self.email_verified_at is not None
+
+
+class TokenBase(models.Model):
+    """A single-use, expiring, hashed token.
+
+    Only the hash is stored, so a database read cannot yield a live link.
+    Nothing here can reconstruct the plaintext.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="%(class)ss")
+    token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        abstract = True
+
+    def __str__(self) -> str:
+        return f"{self.__class__.__name__}({self.user_id})"
+
+
+class EmailVerificationToken(TokenBase):
+    pass
+
+
+class PasswordResetToken(TokenBase):
+    pass
