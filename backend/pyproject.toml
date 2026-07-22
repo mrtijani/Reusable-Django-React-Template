@@ -32,6 +32,9 @@ testpaths = ["domains", "api", "tasks", "tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+# Django generates migrations; their line lengths and style are not ours to fix.
+# Mirrors the mypy exclude below.
+extend-exclude = ["*/migrations/*"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "DJ"]

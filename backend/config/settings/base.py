@@ -25,7 +25,12 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "corsheaders",
+    "domains.accounts",
 ]
+
+# Substituting the user model is only possible on a database that has never
+# migrated with a different one. See the Phase 2 plan's Global Constraints.
+AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

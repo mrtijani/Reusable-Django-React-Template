@@ -1,23 +1,31 @@
 # Sprint Status
 
-**Active sprint:** None — Phase 1 closed, Phase 2 not yet started
-**Spec:** To be written
+**Active sprint:** Phase 2 — Identity and Access
+**Spec:** `.superpowers/sdd/` (per-task briefs and reports)
 
 ## Objective
 
 Phase 1 delivered a walking skeleton: all seven Compose services boot healthy, and a
 single health check flows end to end from the React app through the layered Django
 backend to PostgreSQL, Redis, and Celery. See `sprint_history.md` for the full Phase 1
-record.
+record. Phase 2 adds authentication, organizations, and RBAC on top of that skeleton.
 
 ## Current priority
 
-Brainstorm and write the spec for Phase 2 — Identity and Access, then write its
-implementation plan. Do not begin implementation before the spec is approved.
+Task 1 (custom email-identified `User` model) is complete. Move on to Task 2 per
+`.superpowers/sdd/task-2-brief.md`.
 
 ## Completed
 
-None yet for Phase 2. Phase 1's completed work is recorded in `sprint_history.md`.
+- Task 1: Replaced Django's default `auth.User` with `domains.accounts.models.User`,
+  an email-identified custom user model (`AUTH_USER_MODEL = "accounts.User"`).
+  New registrants are inactive/unverified until email verification (a later task);
+  operator-created superusers are active immediately. See
+  `.superpowers/sdd/task-1-report.md` for full detail. This required destroying the
+  Phase 1 database volume (`docker compose down -v`) — Django cannot swap
+  `AUTH_USER_MODEL` on a database already migrated with `auth.User`.
+
+Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
 
