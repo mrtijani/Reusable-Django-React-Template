@@ -618,7 +618,7 @@ def issue(
     raw_token = secrets.token_urlsafe(32)
     row = model.objects.create(
         user=user,
-        token_hash=_hash(raw_token),
+        token_hash=hash_token(raw_token),
         expires_at=now + lifetime,
     )
     return row, raw_token
@@ -631,7 +631,7 @@ def consume(model: type[T], *, raw_token: str, now: dt.datetime) -> T:
     neither the caller nor an attacker can tell them apart.
     """
     try:
-        row = model.objects.get(token_hash=_hash(raw_token))
+        row = model.objects.get(token_hash=hash_token(raw_token))
     except model.DoesNotExist as exc:
         raise InvalidToken("Unknown token.") from exc
 
