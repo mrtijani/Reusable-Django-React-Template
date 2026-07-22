@@ -64,10 +64,19 @@ Concrete providers live in `backend/integrations/` behind an interface the domai
 Paystack is the first payment provider, not the only one. Swapping providers must not
 require touching a single domain module.
 
-**This rule is not yet automatically enforced.** `backend/pyproject.toml`'s import-linter
-`forbidden` contract covers first-party layers and `rest_framework`; nothing today stops a
-domain module importing a vendor SDK directly. A green suite is not proof of compliance —
-see Recommended next steps in `sprint_history.md`.
+**This rule is enforced, and the enforcement is itself tested.** Two mechanisms cover it,
+because neither is sufficient alone:
+
+- `backend/pyproject.toml`'s import-linter `forbidden` contract blocks top-level vendor
+  packages (`rest_framework`, `rest_framework_simplejwt`, `jwt`, `celery`) and the
+  first-party layers (`api`, `tasks`, `integrations`).
+- `backend/tests/test_architecture.py` blocks the subpackage-level cases import-linter
+  cannot express — `django.http`, `django.core.mail`, `smtplib` and the rest — by parsing
+  every file under `backend/domains/` with `ast`.
+
+Both checks have a companion test that plants a deliberate violation and asserts the check
+fails, so a green suite is now evidence that something was actually checked. Adding a new
+provider means adding its top-level package to the contract in the same commit.
 
 ### Authorization
 
