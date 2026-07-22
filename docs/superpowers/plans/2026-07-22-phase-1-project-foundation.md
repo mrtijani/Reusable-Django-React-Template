@@ -1647,6 +1647,25 @@ uv run pytest tasks/ -v
 
 Expected: 6 passed.
 
+- [ ] **Step 4b: Re-enable `tasks` in the import contracts**
+
+Task 6 had to exclude `tasks` from import-linter's `root_packages` because the package did
+not exist yet, and made the layers contract treat it as optional (`api | (tasks)`). Now that
+`backend/tasks/` exists, restore full enforcement in `backend/pyproject.toml`:
+
+- Add `"tasks"` to `root_packages`, giving
+  `root_packages = ["domains", "api", "integrations", "config", "tasks"]`
+- Change the layers contract back to `layers = ["api | tasks", "domains"]` (drop the
+  parentheses that marked it optional)
+
+Then prove the contract actually covers `tasks` now — temporarily add
+`from tasks.demo import echo` to `backend/domains/health/services.py`, run
+`uv run pytest tests/test_architecture.py -v`, and confirm it FAILS naming the
+`domains -> tasks` import. Remove the line and confirm it passes again.
+
+This step is not optional. Without it the layering rule silently stops covering the task
+layer, which is one of the two layers it exists to constrain.
+
 - [ ] **Step 5: Run the full backend suite, including the architecture contract**
 
 ```bash
