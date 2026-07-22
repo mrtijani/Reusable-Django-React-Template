@@ -17,6 +17,29 @@ function Invoke-Step {
     if ($LASTEXITCODE -ne 0) { throw "$Name failed with exit code $LASTEXITCODE" }
 }
 
+Write-Host '==> backend: environment delivery guard'
+# Every variable .env.example documents for the backend must actually reach the
+# running backend container (see AGENTS.md's "Definition of done" and
+# compose.yaml's env_file wiring). The list is derived from .env.example, not
+# hand-enumerated here, so a newly documented variable is covered automatically.
+$hostOrFrontendOnly = @(
+    'BACKEND_PORT', 'FRONTEND_PORT', 'WEBSITE_PORT', 'POSTGRES_PORT_HOST', 'REDIS_PORT_HOST',
+    'VITE_API_BASE_URL', 'INTERNAL_API_BASE_URL', 'PUBLIC_SITE_URL'
+)
+$containerEnv = docker compose exec -T backend printenv
+$declaredVars = Select-String -Path '.env.example' -Pattern '^[A-Z_][A-Z0-9_]*=' |
+    ForEach-Object { ($_.Matches[0].Value).TrimEnd('=') }
+$missing = @()
+foreach ($var in $declaredVars) {
+    if ($hostOrFrontendOnly -contains $var) { continue }
+    if (-not ($containerEnv -match "^$var=")) { $missing += $var }
+}
+if ($missing.Count -ne 0) {
+    Write-Error "These variables are documented in .env.example but never reached the backend container's environment (compose.yaml delivery is broken): $($missing -join ', ')"
+    exit 1
+}
+Write-Host '  all backend-relevant .env.example variables reached the container.'
+
 Invoke-Step 'backend: ruff'          { docker compose exec -T backend ruff check . }
 Invoke-Step 'backend: ruff format'   { docker compose exec -T backend ruff format --check . }
 Invoke-Step 'backend: mypy'          { docker compose exec -T backend mypy . }
