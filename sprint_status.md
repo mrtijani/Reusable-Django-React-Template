@@ -13,8 +13,9 @@ record. Phase 2 adds authentication, organizations, and RBAC on top of that skel
 ## Current priority
 
 Part A (Tasks 1-9, backend identity core) is complete. Task 10 (organizations models)
-is complete, opening Part B. Next: Task 11 — the permission catalogue and
-`resolve_permissions`, per `.superpowers/sdd/task-11-brief.md`.
+and Task 11 (the permission catalogue and resolution) are complete. Next: Task 12 —
+`create_organization`, system-role seeding (Owner gets every catalogue permission), and
+the last-owner rule, per `.superpowers/sdd/task-12-brief.md`.
 
 ## Completed
 
@@ -74,6 +75,22 @@ is complete, opening Part B. Next: Task 11 — the permission catalogue and
   that assert `IntegrityError`, not Python-level behaviour. `Invitation` deliberately
   does not reuse `domains.accounts.models.TokenBase`, whose `user` FK is non-null —
   an invitation is keyed on an email address that may have no account yet.
+- Task 11: Added `domains/access` — the code-declared permission catalogue
+  (`catalogue.py`) and org-scoped permission resolution (`services.py`). `access` is
+  not a Django app: it owns no models, so nothing is registered in `INSTALLED_APPS`.
+  `catalogue.py` is a leaf that imports nothing from `domains/`, so both
+  `domains/organizations` (Task 12) and `domains/access/services.py` can depend on it
+  without a cycle — this supersedes the original spec's claim that `access` imports
+  `organizations` one-way (recorded as Amendment 1 in the design doc). The vocabulary
+  is exactly `org.view`, `org.manage`, `org.delete`, `org.members.view`,
+  `org.members.invite`, `org.members.remove`, `org.roles.view`, `org.roles.manage` — no
+  `org.members.manage`; assigning a role is gated on `org.roles.manage` (Task 14).
+  `resolve_permissions` proves both that a non-member and an `INVITED` (not yet
+  accepted) member resolve to the empty set — an unaccepted invitation is not
+  membership. `has_permission` validates the permission string first, so a misspelt
+  check site raises `UnknownPermission` rather than silently denying forever. Role CRUD,
+  invitations, `create_organization`, system-role seeding, and the last-owner rule
+  remain out of scope for this task (Tasks 12-14).
 - Environment delivery (not a numbered task): `compose.yaml` enumerated backend
   environment variables by hand, so **none** of Phase 2's settings reached any
   container — `EMAIL_HOST`, `EMAIL_BACKEND_ADAPTER`, every `AUTH_COOKIE_*` and `JWT_*`
@@ -146,7 +163,8 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 123 tests. Note that until Task 8 the suite had been running under
+backend suite is at 140 tests (123 plus 17 added in Task 11 for `domains/access`). Note
+that until Task 8 the suite had been running under
 `config.settings.dev` rather than `config.settings.test` — Compose exports
 `DJANGO_SETTINGS_MODULE`, and pytest-django ranks the environment above the
 `DJANGO_SETTINGS_MODULE` ini key. `addopts = ["--ds=config.settings.test"]` now pins it,
