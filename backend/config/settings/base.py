@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "domains.accounts",
+    "domains.organizations",
 ]
 
 # Substituting the user model is only possible on a database that has never
