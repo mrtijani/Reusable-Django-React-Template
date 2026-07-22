@@ -26,6 +26,14 @@ def revoke_all_sessions(user: User) -> None:
     Uses bulk_create with ignore_conflicts because a token may already be
     blacklisted by an earlier logout or rotation, and re-revoking must be a
     no-op rather than an IntegrityError.
+
+    This only blacklists refresh tokens. An access token already in a
+    device's hands keeps working until it expires on its own, up to
+    ACCESS_TOKEN_LIFETIME later — by design, access tokens are never checked
+    against a blacklist on every request, since that would mean a database
+    hit per authenticated call and defeat the point of using a stateless JWT
+    for access. The bounded window this leaves open is the accepted cost of
+    that design, not an oversight.
     """
     outstanding = OutstandingToken.objects.filter(user=user)
     BlacklistedToken.objects.bulk_create(
