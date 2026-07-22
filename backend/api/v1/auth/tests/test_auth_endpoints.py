@@ -326,6 +326,43 @@ def test_reset_password_revokes_sessions_on_other_devices(
     assert other.post("/api/v1/auth/refresh/").status_code == 401
 
 
+def test_reset_password_revokes_a_rotated_refresh_token(
+    client: APIClient, outbox: mock.MagicMock
+) -> None:
+    """Revocation must survive rotation, not just cover the token first issued.
+
+    `ROTATE_REFRESH_TOKENS = True` means a refresh token that has never been
+    used to refresh is the unusual case in production — most sessions rotate
+    at least once. `revoke_all_sessions` blacklists whatever is in
+    OutstandingToken at the moment it runs, so if a rotated-in token were ever
+    missing from that table, this is the test that would catch it: without the
+    rotation step below, `other`'s original, never-rotated token would still
+    be correctly rejected even if rotation-created tokens escaped revocation
+    entirely, and the test would pass for the wrong reason.
+    """
+    verified_user()
+    other = APIClient()
+    login(other)
+
+    # Rotate at least once, so the token `other` holds afterwards was created
+    # by ROTATE_REFRESH_TOKENS, not by login.
+    rotate_response = other.post("/api/v1/auth/refresh/")
+    assert rotate_response.status_code == 204
+    rotated = other.cookies["refresh"].value
+
+    client.post("/api/v1/auth/forgot-password/", {"email": "a@example.com"}, format="json")
+    token = link_token(outbox, settings.PASSWORD_RESET_URL)
+    response = client.post(
+        "/api/v1/auth/reset-password/",
+        {"token": token, "new_password": "pw-anothersecret-1"},
+        format="json",
+    )
+
+    assert response.status_code == 204
+    other.cookies["refresh"] = rotated
+    assert other.post("/api/v1/auth/refresh/").status_code == 401
+
+
 def test_change_password_revokes_other_devices_but_keeps_this_one(client: APIClient) -> None:
     """Changing a password usually means the old one is suspected compromised,
     so other devices are evicted — but the caller proved the current password
@@ -344,6 +381,14 @@ def test_change_password_revokes_other_devices_but_keeps_this_one(client: APICli
 
     assert response.status_code == 204
     assert client.get("/api/v1/auth/me/").status_code == 200, "the caller stays signed in"
+    # /me/ only proves the OLD access cookie still works — access tokens are
+    # never blacklisted, so that would pass even if the caller's own refresh
+    # token were revoked without a replacement being minted. Exercising the
+    # refresh endpoint is what proves a genuinely usable refresh cookie was
+    # re-issued alongside the revocation.
+    assert client.post("/api/v1/auth/refresh/").status_code == 204, (
+        "the caller must be re-issued a working refresh cookie, not just keep an old access token"
+    )
 
     other.cookies["refresh"] = stolen
     assert other.post("/api/v1/auth/refresh/").status_code == 401
