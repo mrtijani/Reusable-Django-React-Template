@@ -1,0 +1,8 @@
+# esbuild ships a postinstall script that downloads its platform-specific binary.
+# pnpm 11 ignores build scripts by default as a supply-chain protection; without
+# this allowlist entry, esbuild (a transitive dependency of astro/vite) has no
+# binary and dev/build/check all fail. This is a normal, permanent allowlist
+# entry for a well-known, non-malicious build step, not a workaround for a
+# blocked install.
+onlyBuiltDependencies:
+  - esbuild

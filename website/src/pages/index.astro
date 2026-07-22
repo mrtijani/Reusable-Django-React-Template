@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro'
+
+// Resolved at build time from the environment; see .env.example.
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173'
+---
+
+<Base title="Project Template">
+  <main>
+    <h1>Project Template</h1>
+    <p>
+      Replace this page with the product's public website. This placeholder exists to prove the
+      Astro service builds and serves.
+    </p>
+    <a href={appUrl} data-testid="app-link">Open the application</a>
+  </main>
+</Base>
