@@ -63,6 +63,7 @@ from .serializers import (
     TokenSerializer,
     user_payload,
 )
+from .sessions import revoke_all_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +168,13 @@ class LoginView(CsrfProtectedAPIView):
 
 class LogoutView(CsrfProtectedAPIView):
     permission_classes = [AllowAny]
+    # No authentication, deliberately. The view reads the refresh cookie itself
+    # and needs no authenticated user. Inheriting CookieJWTAuthentication would
+    # make DRF reject an EXPIRED access cookie during perform_authentication,
+    # before post() ever runs — so the refresh token would never be blacklisted
+    # and the cookies would never be cleared. Logging out with a stale access
+    # token is the most common real logout, not an edge case.
+    authentication_classes: list[type] = []
 
     def post(self, request: Request) -> Response:
         raw = request.COOKIES.get(settings.AUTH_COOKIE_REFRESH_NAME)
@@ -237,7 +245,20 @@ class ChangePasswordView(CsrfProtectedAPIView):
             # the field they typed is wrong. A 401 here would make the frontend
             # attempt a token refresh for a form validation failure.
             raise WrongCurrentPasswordError from exc
-        return Response(status=status.HTTP_204_NO_CONTENT)
+
+        # A password change gets the same session revocation as a reset: the
+        # usual reason someone changes a password is that they suspect it is
+        # compromised, and leaving other devices signed in would not address
+        # that. The difference is the outcome for THIS device — the caller
+        # proved knowledge of the current password, so they are re-issued a
+        # fresh session rather than being kicked out of the form they just
+        # submitted. Order matters: revoke first, then mint, or the new token
+        # would be revoked along with the old ones.
+        user = cast(User, request.user)
+        revoke_all_sessions(user)
+        refresh = RefreshToken.for_user(user)
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        return set_auth_cookies(response, access=str(refresh.access_token), refresh=str(refresh))
 
 
 class ForgotPasswordView(CsrfProtectedAPIView):
@@ -267,13 +288,15 @@ class ResetPasswordView(CsrfProtectedAPIView):
         payload = ResetPasswordSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         try:
-            services.reset_password(
+            user = services.reset_password(
                 raw_token=payload.validated_data["token"],
                 new_password=payload.validated_data["new_password"],
                 now=timezone.now(),
             )
         except InvalidToken as exc:
             raise InvalidTokenError from exc
-        # The cookies are cleared so the reset ends any session held on this
-        # device with the old password.
+        # A reset must end EVERY session, not just this browser's. Clearing the
+        # cookies alone would leave a stolen refresh token working for its full
+        # lifetime, which defeats the point of resetting.
+        revoke_all_sessions(user)
         return clear_auth_cookies(Response(status=status.HTTP_204_NO_CONTENT))

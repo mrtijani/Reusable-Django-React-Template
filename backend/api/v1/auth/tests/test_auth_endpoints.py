@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 from unittest import mock
 
 import pytest
 from django.conf import settings
+from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
 
 from .conftest import link_token, login, register, verified_user
 
@@ -171,6 +174,39 @@ def test_logout_clears_the_cookies_and_revokes_the_session(client: APIClient) ->
     assert client.post("/api/v1/auth/refresh/").status_code == 401
 
 
+def test_logout_works_when_the_access_token_has_expired(client: APIClient) -> None:
+    """The commonest real logout: the tab sat open past the access lifetime.
+
+    If LogoutView authenticated, DRF would reject the expired access cookie in
+    perform_authentication and post() would never run — so the refresh token
+    would stay valid and the cookies would stay set. Note that the expiry is
+    forced with simplejwt's own set_exp() rather than override_settings:
+    ACCESS_TOKEN_LIFETIME is read at class scope on import, so overriding the
+    setting afterwards has no effect on the token that gets minted.
+    """
+    verified_user()
+    login(client)
+    old_refresh = client.cookies["refresh"].value
+
+    # The stub types the first argument as Token | None; simplejwt's runtime
+    # signature takes the encoded string. Same compromise as LogoutView.
+    expired = AccessToken(client.cookies["access"].value)  # type: ignore[arg-type]
+    expired.set_exp(
+        from_time=timezone.now() - dt.timedelta(days=1),
+        lifetime=dt.timedelta(minutes=1),
+    )
+    client.cookies["access"] = str(expired)
+
+    response = client.post("/api/v1/auth/logout/")
+
+    assert response.status_code == 204, "an expired access token must not block logout"
+    assert response.cookies["access"].value == ""
+    assert response.cookies["refresh"].value == ""
+
+    client.cookies["refresh"] = old_refresh
+    assert client.post("/api/v1/auth/refresh/").status_code == 401
+
+
 def test_an_unsafe_request_without_a_csrf_token_is_rejected() -> None:
     """Both cookies are httpOnly, so the browser attaches them automatically on
     a cross-site form post. CSRF protection is the only thing standing there."""
@@ -262,6 +298,55 @@ def test_reset_password_sets_the_new_password(client: APIClient, outbox: mock.Ma
     assert response.status_code == 204
     user.refresh_from_db()
     assert user.check_password("pw-anothersecret-1") is True
+
+
+def test_reset_password_revokes_sessions_on_other_devices(
+    client: APIClient, outbox: mock.MagicMock
+) -> None:
+    """A reset that leaves a stolen refresh token working has done nothing.
+
+    `other` stands in for the attacker's device: it holds a refresh token issued
+    before the reset and never touches the reset request.
+    """
+    verified_user()
+    other = APIClient()
+    login(other)
+    stolen = other.cookies["refresh"].value
+
+    client.post("/api/v1/auth/forgot-password/", {"email": "a@example.com"}, format="json")
+    token = link_token(outbox, settings.PASSWORD_RESET_URL)
+    response = client.post(
+        "/api/v1/auth/reset-password/",
+        {"token": token, "new_password": "pw-anothersecret-1"},
+        format="json",
+    )
+
+    assert response.status_code == 204
+    other.cookies["refresh"] = stolen
+    assert other.post("/api/v1/auth/refresh/").status_code == 401
+
+
+def test_change_password_revokes_other_devices_but_keeps_this_one(client: APIClient) -> None:
+    """Changing a password usually means the old one is suspected compromised,
+    so other devices are evicted — but the caller proved the current password
+    and is re-issued a session rather than being logged out of their own form."""
+    verified_user()
+    other = APIClient()
+    login(other)
+    stolen = other.cookies["refresh"].value
+    login(client)
+
+    response = client.post(
+        "/api/v1/auth/change-password/",
+        {"current_password": "pw-supersecret-12345", "new_password": "pw-anothersecret-1"},
+        format="json",
+    )
+
+    assert response.status_code == 204
+    assert client.get("/api/v1/auth/me/").status_code == 200, "the caller stays signed in"
+
+    other.cookies["refresh"] = stolen
+    assert other.post("/api/v1/auth/refresh/").status_code == 401
 
 
 def test_login_is_throttled_per_email(client: APIClient) -> None:
