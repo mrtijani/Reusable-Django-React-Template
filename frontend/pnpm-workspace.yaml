@@ -1,3 +1,13 @@
+# pnpm quarantines newly published packages (minimumReleaseAge) as a
+# supply-chain protection: a compromised release is usually caught and yanked
+# within days, so waiting before installing avoids most of the blast radius.
+#
+# These two entries opt React out, because the pinned version was still inside
+# the quarantine window when this template was built. They are NOT a permanent
+# policy — delete this file once the versions have aged past the threshold, or
+# when you bump React. Do not add entries here reflexively to make an install
+# succeed; that defeats the protection for every project built from this
+# template.
 minimumReleaseAgeExclude:
   - react-dom@19.2.8
   - react@19.2.8
