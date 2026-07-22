@@ -257,7 +257,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
     ports:
       - "5432:5432"
     healthcheck:
@@ -1679,7 +1679,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # postgres:18 sets PGDATA to /var/lib/postgresql/18/docker, so the volume
+      # must mount the parent. Mounting /var/lib/postgresql/data persists nothing.
+      - postgres-data:/var/lib/postgresql
     ports:
       - "5432:5432"
     healthcheck:
