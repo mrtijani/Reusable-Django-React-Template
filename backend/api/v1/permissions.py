@@ -23,7 +23,7 @@ from rest_framework.views import APIView
 
 from domains.access import services as access_services
 from domains.accounts.models import User
-from domains.organizations.models import Membership, Organization
+from domains.organizations.models import Organization
 
 _ORG_ATTR = "_resolved_organization"
 
@@ -58,14 +58,10 @@ def _resolve(request: Request, view: APIView, user: User) -> Organization:
     if organization is None:
         raise NotFound(_NOT_FOUND)
 
-    # Only ACTIVE memberships count. An invitation that has not been accepted is
-    # an offer, not access, so an invited user must still see the organization
-    # as non-existent.
-    membership_exists = organization.memberships.filter(
-        user=user,
-        status=Membership.Status.ACTIVE,
-    ).exists()
-    if not membership_exists:
+    # The membership predicate — ACTIVE only, an unaccepted invitation is not
+    # access — lives once in domains/access/services.py. Restating it here
+    # would let it drift the day Membership.Status gains another value.
+    if not access_services.is_active_member(user=user, organization=organization):
         raise NotFound(_NOT_FOUND)
 
     setattr(request, _ORG_ATTR, organization)

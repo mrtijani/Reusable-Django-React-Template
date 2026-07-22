@@ -120,3 +120,32 @@ def test_checking_an_unknown_permission_is_a_programming_error(
     user = _user("a@example.com")
     with pytest.raises(catalogue.UnknownPermission):
         services.has_permission(user=user, organization=org, permission="org.vieww")
+
+
+def test_is_active_member_is_true_for_an_active_member(org: Organization, role: Role) -> None:
+    user = _user("a@example.com")
+    Membership.objects.create(
+        user=user, organization=org, role=role, status=Membership.Status.ACTIVE, joined_at=T0
+    )
+
+    assert services.is_active_member(user=user, organization=org) is True
+
+
+def test_is_active_member_is_false_for_an_invited_member(org: Organization, role: Role) -> None:
+    """The exact distinction the delivery layer's 404-vs-403 split depends on:
+    an unaccepted invitation must read the same as no membership at all."""
+    user = _user("pending@example.com")
+    Membership.objects.create(
+        user=user, organization=org, role=role, status=Membership.Status.INVITED
+    )
+
+    assert services.is_active_member(user=user, organization=org) is False
+
+
+def test_is_active_member_is_false_for_a_non_member(org: Organization) -> None:
+    user = _user("outsider@example.com")
+    assert services.is_active_member(user=user, organization=org) is False
+
+
+def test_is_active_member_is_false_for_an_anonymous_user(org: Organization) -> None:
+    assert services.is_active_member(user=AnonymousUser(), organization=org) is False

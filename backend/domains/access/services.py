@@ -54,6 +54,28 @@ def resolve_permissions(
     )
 
 
+def is_active_member(*, user: UserLike, organization: Organization) -> bool:
+    """Whether this user is an ACTIVE member of this organization.
+
+    The delivery layer needs this signal — distinct from has_permission — to
+    tell a member holding zero permissions (403) apart from someone who is not
+    a member at all (404). An empty permission set cannot make that
+    distinction on its own, so the membership predicate itself must be
+    reusable rather than re-derived at the boundary.
+
+    An unaccepted invitation does not count, for the same reason it grants no
+    permissions in resolve_permissions: an invite is an offer, not access.
+    """
+    if not user.is_authenticated:
+        return False
+
+    return Membership.objects.filter(
+        user=user,
+        organization=organization,
+        status=Membership.Status.ACTIVE,
+    ).exists()
+
+
 def has_permission(
     *,
     user: UserLike,
