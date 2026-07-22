@@ -12,10 +12,10 @@ record. Phase 2 adds authentication, organizations, and RBAC on top of that skel
 
 ## Current priority
 
-Part A (Tasks 1-9, backend identity core) is complete. Task 10 (organizations models)
-and Task 11 (the permission catalogue and resolution) are complete. Next: Task 12 —
-`create_organization`, system-role seeding (Owner gets every catalogue permission), and
-the last-owner rule, per `.superpowers/sdd/task-12-brief.md`.
+Part A (Tasks 1-9, backend identity core) is complete. Tasks 10-12 (organizations
+models, the permission catalogue, and organization creation with the last-owner rule)
+are complete. Next: Task 13 — invitations and role CRUD (`create_role`,
+`set_role_permissions`, `delete_role`), per `.superpowers/sdd/task-13-brief.md`.
 
 ## Completed
 
@@ -102,6 +102,31 @@ the last-owner rule, per `.superpowers/sdd/task-12-brief.md`.
   reach the container. The root cause was `AGENTS.md`'s Definition of Done, which
   asked only that a variable be *documented*; it now requires delivery.
 
+- Task 12: Added `domains/organizations/services.py` — `create_organization`,
+  `remove_member`, `assign_role`, and `system_role`. `create_organization` seeds the
+  three system roles (`Owner`, `Admin`, `Member`; `is_system=True`) inside the same
+  transaction as the organization and its creator's membership, so an organization
+  can never exist without an Owner. Role permission sets are derived from
+  `domains.access.catalogue` rather than hand-listed — Owner gets `catalogue.ALL`,
+  Admin gets everything except `org.delete`, Member gets `catalogue.VIEW_PERMISSIONS`
+  — so a future `billing.*` permission reaches these roles without editing this
+  module. Slugs are generated with `django.utils.text.slugify` and a numeric-suffix
+  collision loop (`acme`, `acme-2`, `acme-3`, ...), with a fallback slug for names
+  that slugify to nothing (non-Latin scripts, punctuation only). The last-owner rule
+  is enforced in `remove_member` and `assign_role` — both refuse an operation that
+  would leave an organization with no `ACTIVE` Owner; an `INVITED` Owner does not
+  count as cover. This is a domain-service rule, not a view-level check, so it holds
+  identically for an API call, the Django admin, or a management command. See
+  `.superpowers/sdd/task-12-report.md`.
+  Deviation from the brief: the brief's literal code typed `user`/`owner` parameters
+  as `django.contrib.auth.base_user.AbstractBaseUser` and test fixtures as `object`
+  (via `get_user_model()`). Under this project's `mypy` config, `Membership.user`
+  resolves via django-stubs to the concrete `domains.accounts.models.User`, so both
+  failed `mypy --strict`-equivalent checks. Fixed by importing
+  `domains.accounts.models.User` directly for typing, matching the existing
+  precedent in `domains/access/services.py` and every accounts test fixture. No
+  behavioural change; only type annotations and imports differ from the brief.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -163,7 +188,8 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 140 tests (123 plus 17 added in Task 11 for `domains/access`). Note
+backend suite is at 156 tests (140 plus 16 added in Task 12: 8 for organization
+creation and system-role seeding, 8 for the last-owner rule). Note
 that until Task 8 the suite had been running under
 `config.settings.dev` rather than `config.settings.test` — Compose exports
 `DJANGO_SETTINGS_MODULE`, and pytest-django ranks the environment above the
