@@ -297,11 +297,27 @@ docker compose ps
 Expected: `postgres` and `redis` both report `healthy`.
 
 **Important for later tasks:** `POSTGRES_HOST=postgres` in `.env` resolves only inside the
-Docker network. When running `pytest` on the host (Tasks 2–8), override it:
+Docker network. When running `pytest` on the host (Tasks 2–8), override it — and use the
+literal IPv4 address, not `localhost`:
 
 ```bash
-POSTGRES_HOST=localhost uv run pytest
+POSTGRES_HOST=127.0.0.1 uv run pytest
 ```
+
+Use `127.0.0.1`, never `localhost`. On Windows `localhost` resolves IPv6-first to `::1`,
+Docker publishes the port on IPv4 only, and Django's connection has no timeout — so the
+test suite hangs indefinitely rather than failing.
+
+Note also that nothing auto-loads the root `.env` for host-run pytest: `django-environ`
+reads the process environment, and Compose is what injects it for containers. When running
+pytest on the host you must export the variables yourself, e.g.
+
+```bash
+POSTGRES_HOST=127.0.0.1 POSTGRES_DB=app POSTGRES_USER=app   POSTGRES_PASSWORD=insecure-local-password   DJANGO_SECRET_KEY=dev REDIS_URL=redis://127.0.0.1:6379/0   uv run pytest
+```
+
+From Task 14 onward the suite runs inside the containers via `docker compose exec`, where
+Compose supplies all of this and the problem disappears.
 
 - [ ] **Step 6: Commit**
 
