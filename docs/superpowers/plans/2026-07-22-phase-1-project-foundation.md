@@ -37,7 +37,7 @@ Every task's requirements implicitly include this section.
 | vitest | `^4.1.10` | |
 | @playwright/test | `^1.61.1` | |
 | typescript (`frontend/`) | `^7.0.2` | `strict` is on by default in TS 7. |
-| typescript (`website/`) | `^6.9.0` | **Must stay on 6.x** — TS 7 has no stable programmatic API, so `astro check` cannot run. See spec amendment 2. |
+| typescript (`website/`) | `^6.0.2` (resolves 6.0.3) | **Must stay on 6.x** — TS 7 has no stable programmatic API, so `astro check` cannot run. See spec amendment 2. |
 
 **Architectural rules** — violating any of these fails the task:
 
@@ -2345,7 +2345,7 @@ TypeScript 7, which has no stable programmatic API. See the spec amendment.
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",
-    "typescript": "^6.9.0"
+    "typescript": "^6.0.2"
   }
 }
 ```
@@ -2438,7 +2438,7 @@ cd website && pnpm install && pnpm check && pnpm build
 Expected: `astro check` reports 0 errors; `astro build` writes to `website/dist/`.
 
 If `astro check` fails with an error about the TypeScript compiler API, TypeScript has been
-resolved to 7.x. Confirm with `pnpm why typescript` and pin back to `^6.9.0`.
+resolved to 7.x. Confirm with `pnpm why typescript` and pin back to `^6.0.2`.
 
 - [ ] **Step 5: Commit**
 
