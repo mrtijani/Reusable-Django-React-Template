@@ -4,5 +4,9 @@
 # binary and dev/build/check all fail. This is a normal, permanent allowlist
 # entry for a well-known, non-malicious build step, not a workaround for a
 # blocked install.
-onlyBuiltDependencies:
-  - esbuild
+#
+# pnpm 11 replaced the legacy onlyBuiltDependencies list with allowBuilds (a
+# package -> boolean map); onlyBuiltDependencies is no longer honored, so it
+# is removed here rather than kept alongside a setting that actually works.
+allowBuilds:
+  esbuild: true

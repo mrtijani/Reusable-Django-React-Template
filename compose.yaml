@@ -116,5 +116,32 @@ services:
       redis:
         condition: service_healthy
 
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL}
+    volumes:
+      - ./frontend:/app
+      # Anonymous volume protects the image's node_modules from the bind mount.
+      - /app/node_modules
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  website:
+    build:
+      context: ./website
+    environment:
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL}
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL}
+    volumes:
+      - ./website:/app
+      - /app/node_modules
+    ports:
+      - "127.0.0.1:${WEBSITE_PORT:-4321}:4321"
+
 volumes:
   postgres-data:
