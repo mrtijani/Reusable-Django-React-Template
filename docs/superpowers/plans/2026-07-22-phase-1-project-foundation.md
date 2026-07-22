@@ -259,7 +259,9 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
     ports:
-      - "5432:5432"
+      # Bound to loopback: the dev credentials are weak by design, so the
+      # database must not be reachable from the local network.
+      - "127.0.0.1:5432:5432"
     healthcheck:
       # -d and -U make this fail correctly when the role or database is wrong,
       # rather than reporting healthy against the default postgres database.
@@ -272,7 +274,8 @@ services:
   redis:
     image: redis:8-alpine
     ports:
-      - "6379:6379"
+      # Redis has no authentication configured; loopback only.
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -656,7 +659,11 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
+# Fail safe, not open: wsgi.py is the PRODUCTION entry point (gunicorn/uvicorn).
+# Defaulting to dev here means a misconfigured deployment silently serves with
+# DEBUG=True. Defaulting to prod means it refuses to start without real secrets.
+# Local development goes through manage.py, which defaults to dev.
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.prod")
 
 application = get_wsgi_application()
 ```
@@ -668,7 +675,11 @@ import os
 
 from django.core.asgi import get_asgi_application
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
+# Fail safe, not open: asgi.py is the PRODUCTION entry point. Defaulting to dev
+# means a misconfigured deployment silently serves with DEBUG=True. Defaulting
+# to prod means it refuses to start without real secrets. Local development
+# goes through manage.py, which defaults to dev.
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.prod")
 
 application = get_asgi_application()
 ```
@@ -1683,7 +1694,9 @@ services:
       # must mount the parent. Mounting /var/lib/postgresql/data persists nothing.
       - postgres-data:/var/lib/postgresql
     ports:
-      - "5432:5432"
+      # Bound to loopback: the dev credentials are weak by design, so the
+      # database must not be reachable from the local network.
+      - "127.0.0.1:5432:5432"
     healthcheck:
       # -d and -U make this fail correctly when the role or database is wrong,
       # rather than reporting healthy against the default postgres database.
@@ -1696,7 +1709,8 @@ services:
   redis:
     image: redis:8-alpine
     ports:
-      - "6379:6379"
+      # Redis has no authentication configured; loopback only.
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -1713,7 +1727,9 @@ services:
       # the bind mount, which would otherwise hide every installed dependency.
       - /app/.venv
     ports:
-      - "8000:8000"
+      # Loopback only: DEBUG=True leaks tracebacks and settings. Drop the
+      # 127.0.0.1 prefix only if you deliberately need LAN access.
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -2451,7 +2467,7 @@ Insert immediately before the top-level `volumes:` key:
       # Anonymous volume protects the image's node_modules from the bind mount.
       - /app/node_modules
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     depends_on:
       backend:
         condition: service_healthy
@@ -2466,7 +2482,7 @@ Insert immediately before the top-level `volumes:` key:
       - ./website:/app
       - /app/node_modules
     ports:
-      - "4321:4321"
+      - "127.0.0.1:4321:4321"
 ```
 
 - [ ] **Step 5: Bring up the full stack and verify all seven services**
