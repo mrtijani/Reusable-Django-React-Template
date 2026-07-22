@@ -24,9 +24,10 @@ Imports flow in one direction only:
 
 - `domains/**` must not import `api`, `tasks`, or `integrations` (first-party layers), nor
   Django's request/delivery layer (`django.http`, `django.shortcuts`, `django.views`,
-  `django.urls`, `django.template`) or `rest_framework`.
+  `django.urls`, `django.template`), nor `rest_framework`, `rest_framework_simplejwt`,
+  `jwt`, or `celery` (see "The provider boundary rule" below).
 - `domains/**` **may** import plain `django` (e.g. `django.db` for the ORM) — this is
-  deliberate, not an oversight, because Phase 2 domain models will live in
+  deliberate, not an oversight, because Phase 2 domain models live in
   `domains/<name>/models.py`. Only the delivery-facing subpackages are off limits.
 - `api/**` and `tasks/**` call into `domains/**`. Never the reverse.
 
@@ -34,14 +35,18 @@ This is enforced by **two** tests in `backend/tests/test_architecture.py`:
 
 - `test_import_contracts_hold` runs the `lint-imports` console script (import-linter)
   against the contracts in `backend/pyproject.toml`'s `[tool.importlinter]` section. Those
-  contracts cover only first-party packages (`domains`, `api`, `integrations`, `config`,
-  `tasks`): a `forbidden` contract stops `domains` importing `api`, `tasks`, `integrations`,
-  or `rest_framework`, and a `layers` contract orders `api | tasks` above `domains`.
-- `test_domains_do_not_import_django_request_layer` is a separate AST-based test, because
+  contracts cover only first-party top-level packages: a `forbidden` contract stops
+  `domains` importing `api`, `tasks`, `integrations`, `rest_framework`,
+  `rest_framework_simplejwt`, `jwt`, or `celery`, and a `layers` contract orders
+  `api | tasks` above `domains`.
+- `test_domains_do_not_import_delivery_or_vendor_sdks` is a separate AST-based test, because
   import-linter's `forbidden` contract type rejects subpackages of external packages
   (`django.http` is not expressible as a first-party subpackage). It walks every `.py` file
   under `backend/domains/` and fails on any `import`/`from ... import` of `django.http`,
-  `django.shortcuts`, `django.views`, `django.urls`, `django.template`, or `rest_framework`.
+  `django.shortcuts`, `django.views`, `django.urls`, `django.template`, `django.core.mail`,
+  or `smtplib` — matching both the `import x` form and the `from parent import child` form
+  (e.g. it catches `from django.core import mail`, not only `from django.core.mail import
+  send_mail`).
 
 Both tests run as part of `pytest` (see Testing below) and will fail the build.
 
