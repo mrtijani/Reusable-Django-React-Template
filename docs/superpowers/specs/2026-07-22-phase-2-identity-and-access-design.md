@@ -97,8 +97,15 @@ rules in services, infrastructure received as arguments, unit-tested with fakes.
 
 `domains/access` is separate from `domains/organizations` so that the latter does not become
 the grab-bag that "auth apps" typically become, and so Phase 3 billing extends one catalogue
-rather than editing check sites. Its dependency direction is one-way: `access` imports
-`organizations`; nothing but the delivery layer imports `access`.
+rather than editing check sites.
+
+`domains/access/catalogue.py` is a **leaf**: it imports nothing from `domains/`. That is what
+keeps the dependencies acyclic — `organizations/services.py` imports the catalogue to seed
+system roles and validate role permissions, while `access/services.py` imports
+`organizations/models.py` to resolve a membership. `domains/organizations` additionally
+imports `domains/accounts` for token hashing and the `EmailSender` protocol; `domains/accounts`
+never imports `domains/organizations`, which is why registration's organization creation is
+orchestrated at the delivery layer (Task 15). See Amendment 1.
 
 ### JWT is a delivery concern, not a domain concern
 
@@ -276,7 +283,8 @@ An `apiClient` wrapper handles three concerns so that no component has to:
 ### Auth context and route protection
 
 `AuthProvider` holds the current user, memberships, active organization, and resolved
-permissions, hydrated from `GET /api/v1/me/` on boot. `<ProtectedRoute>` gates routes;
+permissions, hydrated from `GET /api/v1/auth/me/` on boot, and re-hydrated with
+`?organization=<slug>` when the switcher changes scope (Amendments 2 and 3). `<ProtectedRoute>` gates routes;
 `usePermission("org.members.invite")` gates rendering.
 
 **Both are UX affordances only.** The permission list the frontend renders is the same list
