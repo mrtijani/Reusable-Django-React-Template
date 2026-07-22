@@ -64,13 +64,32 @@ def test_smtp_sender_delegates_to_djangos_mail_backend() -> None:
 
 
 def test_queued_sender_enqueues_instead_of_delivering() -> None:
-    with mock.patch("integrations.email.queued.current_app") as current_app:
+    task = mock.MagicMock()
+    with mock.patch.dict(celery_app.tasks, {_SEND_EMAIL_TASK_NAME: task}):
         QueuedEmailSender().send(to="a@example.com", subject="Hi", body="the body")
 
-    current_app.send_task.assert_called_once_with(
-        _SEND_EMAIL_TASK_NAME,
-        kwargs={"to": "a@example.com", "subject": "Hi", "body": "the body"},
-    )
+    task.delay.assert_called_once_with(to="a@example.com", subject="Hi", body="the body")
+
+
+@override_settings(EMAIL_BACKEND_ADAPTER="console")
+def test_queued_sender_runs_inline_under_task_always_eager() -> None:
+    """The adapter must respect CELERY_TASK_ALWAYS_EAGER, not bypass it.
+
+    `current_app.send_task` — which this adapter used to call — deliberately
+    ignores task_always_eager (celery/app/base.py, AlwaysEagerIgnored), so it
+    publishes to the real broker even under the test settings. That makes the
+    suite silently depend on a live Redis. Resolving the task from the registry
+    and calling `.delay()` goes through apply_async, which honours the setting.
+    This test proves it by asserting the CONSOLE ADAPTER ACTUALLY RAN in-process
+    during the send: if the message had been published to a broker instead,
+    nothing would have been logged here.
+    """
+    assert celery_app.conf.task_always_eager is True, "test settings must enable eager mode"
+
+    with mock.patch("integrations.email.console.ConsoleEmailSender.send") as delivered:
+        QueuedEmailSender().send(to="a@example.com", subject="Hi", body="the body")
+
+    delivered.assert_called_once_with(to="a@example.com", subject="Hi", body="the body")
 
 
 def test_the_task_name_the_queued_sender_dispatches_by_is_actually_registered() -> None:
