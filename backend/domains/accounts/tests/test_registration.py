@@ -21,6 +21,8 @@ def register(
     return services.register_user(
         email=email,
         password="pw-12345",
+        first_name="Ada",
+        last_name="Lovelace",
         send_email=sender,
         now=now,
         verification_url=URL,
@@ -31,6 +33,12 @@ def test_registration_creates_an_inactive_unverified_user() -> None:
     user = register(FakeEmailSender())
     assert user.is_active is False
     assert user.email_verified_at is None
+
+
+def test_registration_stores_the_registrant_s_name() -> None:
+    user = register(FakeEmailSender())
+    assert user.first_name == "Ada"
+    assert user.last_name == "Lovelace"
 
 
 def test_registration_sends_a_verification_link() -> None:

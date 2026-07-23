@@ -19,6 +19,19 @@ def client() -> APIClient:
     return APIClient()
 
 
+def test_me_exposes_the_registrant_s_name(client: APIClient) -> None:
+    user = verified_user("owner@example.com")
+    user.first_name = "Ada"
+    user.last_name = "Lovelace"
+    user.save(update_fields=["first_name", "last_name"])
+    client.force_authenticate(user=user)
+
+    body = client.get("/api/v1/auth/me/").json()
+
+    assert body["first_name"] == "Ada"
+    assert body["last_name"] == "Lovelace"
+
+
 def test_me_lists_active_memberships(client: APIClient) -> None:
     owner = verified_user("owner@example.com")
     services.create_organization(name="Acme", owner=owner, now=T0)

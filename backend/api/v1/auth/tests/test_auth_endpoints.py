@@ -22,7 +22,37 @@ def test_register_creates_the_account(client: APIClient, outbox: mock.MagicMock)
 
     assert response.status_code == 201
     assert response.json()["email"] == "new@example.com"
+    assert response.json()["first_name"] == "Ada"
+    assert response.json()["last_name"] == "Lovelace"
     assert response.json()["is_verified"] is False
+
+
+def test_register_requires_a_first_name(client: APIClient) -> None:
+    response = register(client, first_name="")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_register_requires_a_last_name(client: APIClient) -> None:
+    response = register(client, last_name="")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_register_requires_an_organization_name(client: APIClient) -> None:
+    response = register(client, organization_name="")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_register_rejects_a_whitespace_only_organization_name(client: APIClient) -> None:
+    response = register(client, organization_name="   ")
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "validation_error"
 
 
 def test_register_queues_the_verification_email(

@@ -98,10 +98,6 @@ def test_conversion_is_idempotent(org: Organization, owner: DomainUser) -> None:
     assert services.convert_pending_invitations(user=user, now=T0) == []
 
 
-def test_a_default_organization_name_is_derived_from_the_address() -> None:
-    assert services.default_organization_name("ada@example.com") == "ada's organization"
-
-
 def test_convert_pending_invitations_locks_the_rows_for_update(
     org: Organization, owner: DomainUser
 ) -> None:

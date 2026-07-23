@@ -593,18 +593,6 @@ def delete_role(*, role: Role) -> None:
     role.delete()
 
 
-def default_organization_name(email: str) -> str:
-    """Name a personal organization from an address.
-
-    Nothing better is available at registration — the form asks for an email and
-    a password, and asking for an organization name up front is a conversion tax
-    on a user who does not yet know what the product is. The name is editable
-    afterwards, so the only requirement is that it be recognisable.
-    """
-    local_part = _normalise_email(email).split("@")[0]
-    return f"{local_part}'s organization"
-
-
 def pending_invitations(*, email: str, now: dt.datetime) -> list[Invitation]:
     """Every live invitation issued to this address.
 

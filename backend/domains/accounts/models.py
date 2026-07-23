@@ -49,6 +49,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     """
 
     email = models.EmailField(unique=True)
+    # blank=True/default="" keeps createsuperuser (email+password only) and the
+    # migration for existing rows both valid; registration enforces non-blank
+    # itself, at the serializer, because that is a signup policy, not an
+    # identity-storage rule.
+    first_name = models.CharField(max_length=150, blank=True, default="")
+    last_name = models.CharField(max_length=150, blank=True, default="")
     is_active = models.BooleanField(
         default=False,
         help_text="False until the email address is verified.",
@@ -71,6 +77,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def is_verified(self) -> bool:
         return self.email_verified_at is not None
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}".strip()
 
 
 class TokenBase(models.Model):

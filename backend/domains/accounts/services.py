@@ -24,6 +24,8 @@ def register_user(
     *,
     email: str,
     password: str,
+    first_name: str,
+    last_name: str,
     send_email: EmailSender,
     now: dt.datetime,
     verification_url: str,
@@ -37,7 +39,9 @@ def register_user(
     if User.objects.filter(email=normalised).exists():
         raise EmailAlreadyRegistered(normalised)
 
-    user = User.objects.create_user(email=normalised, password=password)
+    user = User.objects.create_user(
+        email=normalised, password=password, first_name=first_name, last_name=last_name
+    )
     _, raw_token = tokens.issue(
         EmailVerificationToken,
         user=user,

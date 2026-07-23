@@ -44,10 +44,18 @@ def client() -> APIClient:
     return APIClient()
 
 
-def _register(client: APIClient, email: str = "new@example.com") -> Response:
+def _register(
+    client: APIClient, email: str = "new@example.com", organization_name: str = "Ada's Org"
+) -> Response:
     return client.post(
         "/api/v1/auth/register/",
-        {"email": email, "password": "pw-longenough-12345"},
+        {
+            "email": email,
+            "password": "pw-longenough-12345",
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "organization_name": organization_name,
+        },
         format="json",
     )
 
@@ -62,16 +70,16 @@ def test_registration_creates_an_organization(client: APIClient) -> None:
     assert membership.role.name == services.OWNER
 
 
-def test_the_organization_is_named_after_the_registrant(client: APIClient) -> None:
-    _register(client, email="ada@example.com")
-    assert Organization.objects.get().name == "ada's organization"
+def test_the_organization_uses_the_name_provided_at_registration(client: APIClient) -> None:
+    _register(client, email="ada@example.com", organization_name="Analytical Engines Ltd")
+    assert Organization.objects.get().name == "Analytical Engines Ltd"
 
 
-def test_two_registrants_with_the_same_local_part_get_distinct_slugs(
+def test_two_registrants_with_the_same_organization_name_get_distinct_slugs(
     client: APIClient,
 ) -> None:
-    _register(client, email="ada@example.com")
-    _register(client, email="ada@other.example.com")
+    _register(client, email="ada@example.com", organization_name="Acme")
+    _register(client, email="other@example.com", organization_name="Acme")
     assert Organization.objects.count() == 2
     assert len(set(Organization.objects.values_list("slug", flat=True))) == 2
 

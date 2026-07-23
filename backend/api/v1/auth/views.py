@@ -100,6 +100,9 @@ class RegisterView(CsrfProtectedAPIView):
             result = register_with_organization(
                 email=payload.validated_data["email"],
                 password=payload.validated_data["password"],
+                first_name=payload.validated_data["first_name"],
+                last_name=payload.validated_data["last_name"],
+                organization_name=payload.validated_data["organization_name"],
                 send_email=QueuedEmailSender(),
                 now=timezone.now(),
                 verification_url=settings.EMAIL_VERIFICATION_URL,

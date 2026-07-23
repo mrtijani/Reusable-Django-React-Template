@@ -30,6 +30,13 @@ def _validate_password_strength(value: str) -> None:
 class RegisterSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True, validators=[_validate_password_strength])
+    # All three required: the registrant's name and their organization's name
+    # are collected up front now (see registration.py), not auto-derived.
+    # trim_whitespace + min_length=1 rejects " " as well as "", which a bare
+    # `required=True` would accept.
+    first_name = serializers.CharField(max_length=150, trim_whitespace=True, min_length=1)
+    last_name = serializers.CharField(max_length=150, trim_whitespace=True, min_length=1)
+    organization_name = serializers.CharField(max_length=200, trim_whitespace=True, min_length=1)
 
 
 class EmailSerializer(serializers.Serializer):
@@ -71,6 +78,8 @@ def user_payload(
     return {
         "id": user.pk,
         "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
         "is_verified": user.is_verified,
         "date_joined": user.date_joined,
         "memberships": [

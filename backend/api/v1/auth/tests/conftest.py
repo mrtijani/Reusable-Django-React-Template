@@ -58,7 +58,14 @@ def link_token(outbox: mock.MagicMock, marker: str) -> str:
 
 
 def register(client: APIClient, email: str = "new@example.com", **extra: Any) -> Any:
-    payload = {"email": email, "password": "pw-supersecret-12345", **extra}
+    payload = {
+        "email": email,
+        "password": "pw-supersecret-12345",
+        "first_name": "Ada",
+        "last_name": "Lovelace",
+        "organization_name": "Ada's Org",
+        **extra,
+    }
     return client.post("/api/v1/auth/register/", payload, format="json")
 
 

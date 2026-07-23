@@ -77,6 +77,9 @@ def register_with_organization(
     *,
     email: str,
     password: str,
+    first_name: str,
+    last_name: str,
+    organization_name: str,
     send_email: EmailSender,
     now: dt.datetime,
     verification_url: str,
@@ -94,6 +97,8 @@ def register_with_organization(
     user = accounts_services.register_user(
         email=email,
         password=password,
+        first_name=first_name,
+        last_name=last_name,
         send_email=_DeferUntilCommitEmailSender(send_email),
         now=now,
         verification_url=verification_url,
@@ -106,8 +111,10 @@ def register_with_organization(
     # security-review item. Do not "fix" this in isolation.
     memberships = org_services.convert_pending_invitations(user=user, now=now)
     if not memberships:
+        # The invited path above never reaches here, so organization_name is
+        # ignored whenever the registrant is joining someone else's org.
         organization = org_services.create_organization(
-            name=org_services.default_organization_name(email),
+            name=organization_name,
             owner=user,
             now=now,
         )
