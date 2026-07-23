@@ -1,46 +1,31 @@
-import { useEffect, useState } from 'react'
+import { BrowserRouter, Route, Routes } from 'react-router'
 
-import { fetchHealth, type HealthReport } from './api/health'
-
-type Status = 'loading' | 'loaded' | 'error'
+import { ProtectedRoute } from './auth/ProtectedRoute'
+import { HomePage } from './pages/HomePage'
+import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
+import { LoginPage } from './pages/auth/LoginPage'
+import { RegisterPage } from './pages/auth/RegisterPage'
+import { ResetPasswordPage } from './pages/auth/ResetPasswordPage'
+import { VerifyEmailPage } from './pages/auth/VerifyEmailPage'
 
 export default function App() {
-  const [report, setReport] = useState<HealthReport | null>(null)
-  const [status, setStatus] = useState<Status>('loading')
-
-  useEffect(() => {
-    let cancelled = false
-    fetchHealth()
-      .then((result) => {
-        if (cancelled) return
-        setReport(result)
-        setStatus('loaded')
-      })
-      .catch(() => {
-        if (cancelled) return
-        setStatus('error')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const overall =
-    status === 'error' ? 'Unreachable' : report?.healthy ? 'Healthy' : status === 'loading' ? 'Checking…' : 'Degraded'
-
   return (
-    <main>
-      <h1>System status</h1>
-      <p data-testid="overall-status">{overall}</p>
-      {report && (
-        <ul>
-          {(Object.keys(report.components) as Array<keyof HealthReport['components']>).map((name) => (
-            <li key={name} data-testid={`component-${name}`}>
-              {name}: {report.components[name] ? 'up' : 'down'}
-            </li>
-          ))}
-        </ul>
-      )}
-    </main>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/verify" element={<VerifyEmailPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <HomePage />
+            </ProtectedRoute>
+          }
+        />
+      </Routes>
+    </BrowserRouter>
   )
 }

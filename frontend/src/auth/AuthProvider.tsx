@@ -16,7 +16,7 @@ export interface AuthValue {
   permissions: string[]
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
-  register: (email: string, password: string, organizationName: string) => Promise<void>
+  register: (email: string, password: string) => Promise<void>
   selectOrganization: (slug: string) => Promise<void>
   reload: () => Promise<void>
 }
@@ -64,19 +64,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [session, setSession] = useState<Session>(ANONYMOUS)
 
-  const hydrate = useCallback(async (slug?: string) => {
-    const path = slug === undefined ? '/api/v1/auth/me/' : `/api/v1/auth/me/?organization=${encodeURIComponent(slug)}`
-    try {
-      const me = await api.get<MeResponse>(path)
-      setSession(toSession(me))
+  // Shared by the mount effect and `hydrate`: applying a /me/ outcome to state
+  // is the same decision in both places (authenticated session vs. "treat any
+  // failure as nobody"), and is a pure function of the settled value so it
+  // carries no closure over `cancelled` — each caller applies that guard itself.
+  const applyMeResult = useCallback((result: { ok: true; me: MeResponse } | { ok: false }) => {
+    if (result.ok) {
+      setSession(toSession(result.me))
       setStatus('authenticated')
-    } catch {
+    } else {
       // Any failure to establish who you are is treated as "nobody". A
       // half-known session is worse than an anonymous one.
       setSession(ANONYMOUS)
       setStatus('anonymous')
     }
   }, [])
+
+  const hydrate = useCallback(
+    async (slug?: string) => {
+      const path =
+        slug === undefined ? '/api/v1/auth/me/' : `/api/v1/auth/me/?organization=${encodeURIComponent(slug)}`
+      try {
+        const me = await api.get<MeResponse>(path)
+        applyMeResult({ ok: true, me })
+      } catch {
+        applyMeResult({ ok: false })
+      }
+    },
+    [applyMeResult],
+  )
 
   useEffect(() => {
     // Fetch and setState inline here rather than delegating to `hydrate`: an
@@ -89,21 +105,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api.get<MeResponse>('/api/v1/auth/me/').then(
       (me) => {
         if (cancelled) return
-        setSession(toSession(me))
-        setStatus('authenticated')
+        applyMeResult({ ok: true, me })
       },
       () => {
-        // Any failure to establish who you are is treated as "nobody". A
-        // half-known session is worse than an anonymous one.
         if (cancelled) return
-        setSession(ANONYMOUS)
-        setStatus('anonymous')
+        applyMeResult({ ok: false })
       },
     )
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [applyMeResult])
 
   useEffect(() => {
     // onAuthLost listeners are not cleared by resetAuthState, so this
@@ -140,13 +152,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const register = useCallback(async (email: string, password: string, organizationName: string) => {
+  const register = useCallback(async (email: string, password: string) => {
     resetAuthState()
-    await api.post('/api/v1/auth/register/', {
-      email,
-      password,
-      organization_name: organizationName,
-    })
+    // The backend's RegisterSerializer accepts only email and password — the
+    // organization is created automatically, named from the email address
+    // (domains/organizations/services.py::default_organization_name), and is
+    // renamed later from organization settings, not chosen at signup.
+    await api.post('/api/v1/auth/register/', { email, password })
     // Registration does not log you in — the account is inactive until the
     // email address is verified (Task 3).
   }, [])
