@@ -45,18 +45,19 @@ Invoke-Step 'backend: ruff format'   { docker compose exec -T backend ruff forma
 Invoke-Step 'backend: mypy'          { docker compose exec -T backend mypy . }
 Invoke-Step 'backend: pytest'        { docker compose exec -T backend pytest -v }
 
-Write-Host '==> frontend: OpenAPI type drift check'
-# Regenerates frontend/src/api/schema.d.ts from the backend's live OpenAPI schema and
-# fails if the committed file is stale - the generated types must always match the
-# backend that produced them (see scripts/gen-frontend-types.ps1).
-& (Join-Path $PSScriptRoot 'gen-frontend-types.ps1')
-if ($LASTEXITCODE -ne 0) { throw "gen-frontend-types.ps1 failed with exit code $LASTEXITCODE" }
-git diff --exit-code frontend/src/api/schema.d.ts
-if ($LASTEXITCODE -ne 0) {
-    Write-Error 'frontend/src/api/schema.d.ts is stale. Regenerate it with scripts/gen-frontend-types.ps1 (or .sh) and commit the result.'
-    exit 1
+Invoke-Step 'frontend: OpenAPI type drift check' {
+    # Regenerates frontend/src/api/schema.d.ts from the backend's live OpenAPI schema and
+    # fails if the committed file is stale - the generated types must always match the
+    # backend that produced them (see scripts/gen-frontend-types.ps1).
+    & (Join-Path $PSScriptRoot 'gen-frontend-types.ps1')
+    if ($LASTEXITCODE -ne 0) { throw "gen-frontend-types.ps1 failed with exit code $LASTEXITCODE" }
+    git diff --exit-code frontend/src/api/schema.d.ts
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error 'frontend/src/api/schema.d.ts is stale. Regenerate it with scripts/gen-frontend-types.ps1 (or .sh) and commit the result.'
+        exit 1
+    }
+    Write-Host '  frontend/src/api/schema.d.ts is up to date.'
 }
-Write-Host '  frontend/src/api/schema.d.ts is up to date.'
 
 Invoke-Step 'frontend: typecheck'    { docker compose exec -T frontend pnpm typecheck }
 Invoke-Step 'frontend: vitest'       { docker compose exec -T frontend pnpm test }

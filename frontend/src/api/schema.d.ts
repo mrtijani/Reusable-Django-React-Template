@@ -656,6 +656,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        CancelRequest: {
+            /** @default false */
+            at_period_end: boolean;
+        };
+        ChangePlanRequest: {
+            plan_slug: string;
+        };
+        /** @description POST checkout/ — the client names a plan; it never names an amount. */
+        CheckoutRequest: {
+            plan_slug: string;
+        };
+        CheckoutResponse: {
+            authorization_url: string;
+            reference: string;
+        };
         Invoice: {
             id: number;
             number: string;
@@ -724,6 +739,18 @@ export interface components {
             key: string;
             value: unknown;
         };
+        /**
+         * @description The plan as it rides along inside a subscription payload — no entitlements
+         *     nested here; the snapshot next to it already carries the resolved values.
+         */
+        PlanSummary: {
+            id: number;
+            slug: string;
+            name: string;
+            interval: string;
+            amount: number;
+            currency: string;
+        };
         Role: {
             id: number;
             name: string;
@@ -737,6 +764,40 @@ export interface components {
             description: string;
             is_system: boolean;
             permissions: string[];
+        };
+        Subscription: {
+            id: number;
+            status: string;
+            plan: components["schemas"]["PlanSummary"];
+            /** Format: date-time */
+            current_period_start: string | null;
+            /** Format: date-time */
+            current_period_end: string | null;
+            /** Format: date-time */
+            trial_end: string | null;
+            cancel_at_period_end: boolean;
+            /** Format: date-time */
+            canceled_at: string | null;
+            /** Format: date-time */
+            grace_until: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description The response of the subscription view: the subscription (or None) plus
+         *     the org's resolved entitlement snapshot, so a client never has to compute
+         *     the free-tier fallback itself.
+         */
+        SubscriptionSnapshot: {
+            subscription: components["schemas"]["Subscription"] | null;
+            entitlements: {
+                [key: string]: unknown;
+            };
+        };
+        VerifyResult: {
+            status: string;
         };
     };
     responses: never;
@@ -1073,14 +1134,21 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CancelRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["CancelRequest"];
+                "multipart/form-data": components["schemas"]["CancelRequest"];
+            };
+        };
         responses: {
-            /** @description No response body */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Subscription"];
+                };
             };
         };
     };
@@ -1093,14 +1161,21 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePlanRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["ChangePlanRequest"];
+                "multipart/form-data": components["schemas"]["ChangePlanRequest"];
+            };
+        };
         responses: {
-            /** @description No response body */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Subscription"];
+                };
             };
         };
     };
@@ -1113,14 +1188,21 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["CheckoutRequest"];
+                "multipart/form-data": components["schemas"]["CheckoutRequest"];
+            };
+        };
         responses: {
-            /** @description No response body */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CheckoutResponse"];
+                };
             };
         };
     };
@@ -1157,12 +1239,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Invoice"];
+                };
             };
         };
     };
@@ -1198,12 +1281,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SubscriptionSnapshot"];
+                };
             };
         };
     };
@@ -1218,12 +1302,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["VerifyResult"];
+                };
             };
         };
     };

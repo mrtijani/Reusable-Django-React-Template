@@ -37,6 +37,7 @@ from typing import cast
 
 from django.conf import settings
 from django.utils import timezone
+from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
@@ -211,6 +212,7 @@ class SubscriptionView(CsrfProtectedAPIView):
 
     permission_classes = [HasOrgPermission(access_catalogue.BILLING_VIEW)]
 
+    @extend_schema(responses=SubscriptionSnapshotSerializer)
     def get(self, request: Request, slug: str) -> Response:
         organization = get_organization(request)
         subscription = billing_services.current_subscription(organization=organization)
@@ -250,6 +252,7 @@ class InvoiceListView(CsrfProtectedGenericAPIView):
 class InvoiceDetailView(CsrfProtectedAPIView):
     permission_classes = [HasOrgPermission(access_catalogue.BILLING_VIEW)]
 
+    @extend_schema(responses=InvoiceSerializer)
     def get(self, request: Request, slug: str, invoice_id: int) -> Response:
         organization = get_organization(request)
         invoice = _own_invoice(organization, invoice_id)
@@ -268,6 +271,7 @@ class CheckoutView(CsrfProtectedAPIView):
 
     permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
 
+    @extend_schema(request=CheckoutSerializer, responses=CheckoutResponseSerializer)
     def post(self, request: Request, slug: str) -> Response:
         organization = get_organization(request)
         form = CheckoutSerializer(data=request.data)
@@ -328,6 +332,7 @@ class VerifyView(CsrfProtectedAPIView):
 
     permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
 
+    @extend_schema(responses=VerifyResultSerializer)
     def get(self, request: Request, slug: str) -> Response:
         organization = get_organization(request)
         reference = request.query_params.get("reference", "")
@@ -405,6 +410,7 @@ class ChangePlanView(CsrfProtectedAPIView):
 
     permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
 
+    @extend_schema(request=ChangePlanSerializer, responses=SubscriptionSerializer)
     def post(self, request: Request, slug: str) -> Response:
         organization = get_organization(request)
         form = ChangePlanSerializer(data=request.data)
@@ -475,6 +481,7 @@ class ChangePlanView(CsrfProtectedAPIView):
 class CancelView(CsrfProtectedAPIView):
     permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
 
+    @extend_schema(request=CancelSerializer, responses=SubscriptionSerializer)
     def post(self, request: Request, slug: str) -> Response:
         organization = get_organization(request)
         form = CancelSerializer(data=request.data)
