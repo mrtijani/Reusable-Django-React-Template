@@ -1,0 +1,12 @@
+{
+  // The e2e specs run under Node (Playwright), not in the browser, and they
+  // shell out to `docker compose exec` via node:child_process. They need Node
+  // types, which browser `src` code must never see — so e2e is a separate
+  // TypeScript project rather than part of the root tsconfig. `pnpm typecheck`
+  // checks both.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "@playwright/test"]
+  },
+  "include": ["."]
+}
