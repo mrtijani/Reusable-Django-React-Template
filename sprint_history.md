@@ -19,6 +19,104 @@ Each entry uses this structure:
 
 <!-- Entries begin below. Phase 1's entry is added when Phase 1 closes (Task 16). -->
 
+## Phase 2 — Identity and Access
+
+**Dates:** 2026-07-22 to 2026-07-23
+
+### Scope completed
+
+Three domains — `accounts` (email-identified custom `User`, hashed single-use tokens,
+registration/verification/authentication/password flows), `organizations`
+(`Organization`/`Membership`/`Role`/`RolePermission`/`Invitation`, org creation with
+system-role seeding, the last-owner rule, invitations, role CRUD), and `access` (a
+code-declared permission catalogue and `resolve_permissions`). Cookie-based JWT auth
+(httpOnly `access`/`refresh`, rotation + blacklist, CSRF), eleven auth endpoints, the
+org-scoped endpoints behind `HasOrgPermission`, an email provider boundary
+(`integrations/email/` behind a domain-declared `EmailSender`), and the shared API
+foundation (error envelope, pagination, OpenAPI). React auth + org-management UI (API
+client with CSRF/refresh coalescing, auth context, protected routes, auth screens, org
+switcher/members/roles), Astro entry points, and a full-stack Playwright identity flow.
+289 backend tests; re-verified from a cold volume.
+
+### Decisions made
+
+- **Tenancy:** users + organizations + memberships; roles scoped per org. Billing (Phase 3)
+  attaches to the organization.
+- **Sessions:** JWT in httpOnly cookies (XSS cannot exfiltrate), issued/rotated entirely in
+  the delivery layer so a product can swap to opaque sessions without touching a domain.
+- **RBAC:** database-stored custom roles over a code-declared permission catalogue; Owner's
+  set is derived from the catalogue so Phase 3's `billing.*` extends it automatically.
+- **Authorization:** enforced in the backend; a foreign/nonexistent org returns 404 not 403
+  to avoid an enumeration oracle. Frontend gating is UX only.
+- **Email boundary landed in Phase 2** (console/SMTP adapter behind the interface) so
+  verification/reset work now; Phase 4 swaps the adapter, not the flows.
+- **Accepted risk:** an invitation is consumed at registration by email match, before inbox
+  proof (spec §5). Login is gated by verification so there is no early usable access, but
+  invitation-squatting is possible — recorded in `AGENTS.md`, an explicit Phase 5 item.
+
+### Problems encountered
+
+- **The whole suite had been running under `config.settings.dev`, not `test`, since Phase 1**
+  — Compose exports `DJANGO_SETTINGS_MODULE` and pytest-django ranks it above the ini key.
+  So `CELERY_TASK_ALWAYS_EAGER` was never on and the fast hasher never used; `integrations`
+  was also absent from `testpaths`, so 13 tests had never run. Fixed with `--ds` in addopts.
+- **No Phase 2 environment variable reached any container** — `compose.yaml` hand-enumerated
+  backend env vars, so every documented `EMAIL_*`/`AUTH_COOKIE_*`/`JWT_*` value was inert; an
+  operator configuring SMTP would still have logged reset links to stdout. Switched to
+  `env_file`, added a delivery guard to `scripts/test.sh`, and rewrote the Definition of Done
+  to require delivery, not just documentation.
+- **The same read-modify-write race appeared four times** (token consume, last-owner check,
+  slug creation, invitation supersede) — plan code predating the first fix. Each closed with
+  `transaction.atomic` + `select_for_update` (or a DB constraint), proven by captured-SQL
+  tests with deliberate-break checks.
+- **A CSRF hole in the org views** — the plan's view classes inherited plain `APIView`, unsafe
+  with cookie auth. Caught in review; all org views now inherit CSRF protection.
+- **The plan's frontend contracts were stale** — written before Task 15a finalized `/auth/me/`
+  — and were corrected seven times across Tasks 17–19 (payload shape, register fields, the
+  reset-password field name, PUT-vs-PATCH, catalogue shape). Implementers caught these before
+  shipping broken code by verifying against the serializers.
+- **An import-linter exemption was added to hide an `api → tasks` edge** and rejected as the
+  contract-evasion pattern Phase 1 also caught; replaced with Celery dispatch-by-name.
+- The e2e spec's `node:child_process` import broke the frontend typecheck (the root tsconfig
+  had no Node types); split e2e into its own Node tsconfig. Caught by the clean-volume gate.
+
+### Deferred work
+
+- Frontend types are still hand-written; Phase 3 should generate them from the OpenAPI schema.
+- Delete-role UI (backend supports it; spec §7 scoped the editor to create/edit/assign).
+- The env-var delivery guard checks only the backend container, not worker/beat.
+
+### Technical debt
+
+- `RolePermission.permission` is an unvalidated `CharField`; `catalogue.validate_all` is the
+  only gate, so a retired permission string could survive on an old row.
+- CSRF failures return Django's plain 403, outside the `{"error":{...}}` envelope; the
+  frontend special-cases it.
+- Login has a timing oracle (an unknown email skips the password hash).
+- `ForgotPasswordPage`'s neutrality catch-all also masks a genuine 500.
+
+### Lessons learned
+
+- **A green suite proves less than it looks.** The dev-settings and undelivered-env-var
+  defects both passed every check for a phase-plus before anyone probed the actual runtime.
+- **Writing complete inline code for all tasks up front bakes in drift.** The frontend code
+  in the plan contradicted the backend code because both were authored speculatively before
+  either ran. The fix is a single source of truth: derive the frontend contract from the
+  backend schema, and encode established patterns as defaults so they can't be re-violated.
+- **Integration bugs hide from mocked unit tests.** The real-stack e2e surfaced a CSRF-secret
+  race and a StrictMode double-submit that every mocked test passed through.
+- **Verify from a cold volume.** The `AUTH_USER_MODEL` swap and migration ordering are exactly
+  what a warm database hides — the same class of failure Phase 1 recorded.
+
+### Recommended next steps
+
+Phase 3 — Billing: plans, subscriptions, entitlements, payment records, Paystack behind the
+`integrations/` provider boundary (the import contract now enforces that a domain cannot
+import a vendor SDK), and webhook processing. Attach billing to the organization. Generate
+the frontend types from the OpenAPI schema rather than hand-writing them.
+
+---
+
 ## Phase 1 — Project Foundation
 
 **Dates:** 2026-07-22 to 2026-07-22
