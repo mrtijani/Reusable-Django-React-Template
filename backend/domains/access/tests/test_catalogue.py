@@ -19,6 +19,8 @@ def test_the_spec_vocabulary_is_present() -> None:
         "org.members.remove",
         "org.roles.view",
         "org.roles.manage",
+        "billing.view",
+        "billing.manage",
     }
 
 
@@ -37,7 +39,16 @@ def test_view_permissions_are_the_read_only_subset() -> None:
         "org.view",
         "org.members.view",
         "org.roles.view",
+        "billing.view",
     }
+
+
+def test_billing_permissions_are_present() -> None:
+    assert catalogue.BILLING_VIEW == "billing.view"
+    assert catalogue.BILLING_MANAGE == "billing.manage"
+    assert {"billing.view", "billing.manage"} <= catalogue.ALL
+    assert "billing.view" in catalogue.VIEW_PERMISSIONS
+    assert "billing.manage" not in catalogue.VIEW_PERMISSIONS
 
 
 def test_a_known_permission_validates() -> None:

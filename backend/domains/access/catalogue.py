@@ -35,6 +35,8 @@ ORG_MEMBERS_INVITE: Final = "org.members.invite"
 ORG_MEMBERS_REMOVE: Final = "org.members.remove"
 ORG_ROLES_VIEW: Final = "org.roles.view"
 ORG_ROLES_MANAGE: Final = "org.roles.manage"
+BILLING_VIEW: Final = "billing.view"
+BILLING_MANAGE: Final = "billing.manage"
 
 # MappingProxyType, not a plain dict: the catalogue is a compile-time constant,
 # and a module-level dict is one stray line away from being mutated at runtime by
@@ -49,6 +51,8 @@ PERMISSIONS: Final[Mapping[str, str]] = MappingProxyType(
         ORG_MEMBERS_REMOVE: "Remove members",
         ORG_ROLES_VIEW: "View roles",
         ORG_ROLES_MANAGE: "Create and edit roles",
+        BILLING_VIEW: "View billing, subscription, and payment history",
+        BILLING_MANAGE: "Manage the subscription: subscribe, change plan, cancel",
     }
 )
 
