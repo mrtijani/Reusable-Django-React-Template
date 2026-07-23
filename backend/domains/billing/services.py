@@ -6,6 +6,7 @@ import calendar
 import datetime as dt
 
 from django.db import transaction
+from django.db.models import QuerySet
 
 from domains.billing import catalogue, errors
 from domains.billing.models import (
@@ -108,3 +109,107 @@ def activate_from_charge(*, subscription: Subscription, now: dt.datetime) -> Sub
         ]
     )
     return subscription
+
+
+def subscriptions_due_for_renewal(*, now: dt.datetime) -> QuerySet[Subscription]:
+    """ACTIVE subscriptions whose current period has ended and need a renewal charge."""
+    return Subscription.objects.filter(
+        status=Subscription.Status.ACTIVE, current_period_end__lte=now
+    )
+
+
+def subscriptions_with_trial_ended(*, now: dt.datetime) -> QuerySet[Subscription]:
+    """TRIALING subscriptions whose trial has run out."""
+    return Subscription.objects.filter(status=Subscription.Status.TRIALING, trial_end__lte=now)
+
+
+def subscriptions_in_expired_grace(*, now: dt.datetime) -> QuerySet[Subscription]:
+    """PAST_DUE subscriptions whose grace period has run out."""
+    return Subscription.objects.filter(status=Subscription.Status.PAST_DUE, grace_until__lte=now)
+
+
+def _locked(subscription: Subscription) -> Subscription:
+    """Re-fetch `subscription` under SELECT ... FOR UPDATE.
+
+    Renewal (scheduled/webhook-driven) and other writers (a manual cancel, a
+    concurrent webhook retry) can race the same subscription row, the same
+    shape as domains.accounts.tokens.consume and the last-owner rule in
+    domains.organizations.services. Every mutator below re-fetches through
+    this rather than trusting the caller's possibly-stale in-memory instance.
+    """
+    return Subscription.objects.select_for_update().get(pk=subscription.pk)
+
+
+@transaction.atomic
+def renew_success(*, subscription: Subscription, now: dt.datetime) -> Subscription:
+    """Apply a successful renewal charge: adopt any pending plan and extend the period."""
+    sub = _locked(subscription)
+    if sub.pending_plan is not None:
+        sub.plan = sub.pending_plan
+        sub.pending_plan = None
+    start = sub.current_period_end or now
+    sub.status = Subscription.Status.ACTIVE
+    sub.current_period_start = start
+    sub.current_period_end = period_end(start=start, interval=sub.plan.interval)
+    sub.grace_until = None
+    sub.updated_at = now
+    sub.save(
+        update_fields=[
+            "plan",
+            "pending_plan",
+            "status",
+            "current_period_start",
+            "current_period_end",
+            "grace_until",
+            "updated_at",
+        ]
+    )
+    return sub
+
+
+@transaction.atomic
+def charge_failed(*, subscription: Subscription, now: dt.datetime, grace_days: int) -> Subscription:
+    """Record a failed renewal charge: move to PAST_DUE and start the grace window."""
+    sub = _locked(subscription)
+    sub.status = Subscription.Status.PAST_DUE
+    sub.grace_until = now + dt.timedelta(days=grace_days)
+    sub.updated_at = now
+    sub.save(update_fields=["status", "grace_until", "updated_at"])
+    return sub
+
+
+@transaction.atomic
+def expire(*, subscription: Subscription, now: dt.datetime) -> Subscription:
+    """Terminally expire a subscription (grace period ran out, trial ran out unpaid)."""
+    sub = _locked(subscription)
+    sub.status = Subscription.Status.EXPIRED
+    sub.updated_at = now
+    sub.save(update_fields=["status", "updated_at"])
+    return sub
+
+
+@transaction.atomic
+def cancel(*, subscription: Subscription, now: dt.datetime, at_period_end: bool) -> Subscription:
+    """Cancel a subscription: at period end (stays ACTIVE, flagged) or immediately."""
+    sub = _locked(subscription)
+    if at_period_end:
+        sub.cancel_at_period_end = True
+    else:
+        sub.status = Subscription.Status.CANCELED
+        sub.canceled_at = now
+    sub.updated_at = now
+    sub.save(update_fields=["cancel_at_period_end", "status", "canceled_at", "updated_at"])
+    return sub
+
+
+@transaction.atomic
+def finalize_scheduled_cancellation(
+    *, subscription: Subscription, now: dt.datetime
+) -> Subscription:
+    """Finish a cancel_at_period_end subscription at renewal time: EXPIRED, not renewed."""
+    sub = _locked(subscription)
+    sub.status = Subscription.Status.EXPIRED
+    sub.canceled_at = now
+    sub.updated_at = now
+    sub.save(update_fields=["status", "canceled_at", "updated_at"])
+    return sub
