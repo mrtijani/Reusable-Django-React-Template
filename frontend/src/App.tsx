@@ -7,6 +7,8 @@ import { LoginPage } from './pages/auth/LoginPage'
 import { RegisterPage } from './pages/auth/RegisterPage'
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage'
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage'
+import { BillingPage } from './pages/billing/BillingPage'
+import { CheckoutReturnPage } from './pages/billing/CheckoutReturnPage'
 import { MemberListPage } from './pages/orgs/MemberListPage'
 import { OrganizationSwitcher } from './pages/orgs/OrganizationSwitcher'
 import { RoleEditorPage } from './pages/orgs/RoleEditorPage'
@@ -49,6 +51,22 @@ export default function App() {
           element={
             <ProtectedRoute>
               <RoleEditorPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/orgs/:slug/billing"
+          element={
+            <ProtectedRoute>
+              <BillingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/orgs/:slug/billing/return"
+          element={
+            <ProtectedRoute>
+              <CheckoutReturnPage />
             </ProtectedRoute>
           }
         />
