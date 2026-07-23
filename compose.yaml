@@ -186,6 +186,12 @@ services:
     environment:
       PUBLIC_APP_URL: ${PUBLIC_APP_URL}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL}
+      # Resolved by astro build (running inside this container) for build-time
+      # fetches against the backend. Not published to the browser.
+      INTERNAL_API_BASE_URL: ${INTERNAL_API_BASE_URL:-http://backend:8000}
+    depends_on:
+      backend:
+        condition: service_healthy
     volumes:
       - ./website:/app
       - /app/node_modules

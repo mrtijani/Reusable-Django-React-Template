@@ -1,0 +1,196 @@
+---
+import Base from '../layouts/Base.astro'
+
+// Resolved at build time. The BROWSER never runs this fetch — astro build runs
+// inside the website container, which reaches the backend over the internal
+// Docker network (compose service name), not a published host port. See
+// .env.example for why this is a different value from PUBLIC_APP_URL.
+const apiBase = import.meta.env.INTERNAL_API_BASE_URL ?? 'http://backend:8000'
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173'
+
+interface PlanEntitlement {
+  key: string
+  value: unknown
+}
+
+interface Plan {
+  id: number
+  group: string
+  slug: string
+  name: string
+  description: string
+  interval: 'monthly' | 'annual'
+  amount: number
+  currency: string
+  trial_days: number
+  entitlements: PlanEntitlement[]
+}
+
+interface PlanListResponse {
+  results: Plan[]
+}
+
+// Guarded: astro build must not fail hard when the backend is unreachable or
+// errors at build time (e.g. a preview build with no stack running). Degrade
+// to an empty list and let the page render a "pricing coming soon" state.
+let plans: Plan[] = []
+try {
+  const res = await fetch(`${apiBase}/api/v1/billing/plans/`)
+  if (res.ok) {
+    const body = (await res.json()) as PlanListResponse
+    plans = body.results ?? []
+  } else {
+    console.warn(`[pricing.astro] GET /api/v1/billing/plans/ returned ${res.status}; rendering empty state.`)
+  }
+} catch (err) {
+  console.warn('[pricing.astro] could not reach the billing API at build time; rendering empty state.', err)
+}
+
+// Group plans by `group` (pairs the monthly/annual variants of one tier).
+const groups = new Map<string, Plan[]>()
+for (const plan of plans) {
+  const existing = groups.get(plan.group)
+  if (existing) {
+    existing.push(plan)
+  } else {
+    groups.set(plan.group, [plan])
+  }
+}
+
+function formatAmount(amount: number, currency: string): string {
+  // amount is an integer minor unit (kobo/cents) — divide by 100 to display.
+  return new Intl.NumberFormat('en', { style: 'currency', currency }).format(amount / 100)
+}
+
+const tiers = [...groups.entries()].map(([group, groupPlans]) => {
+  const monthly = groupPlans.find((p) => p.interval === 'monthly')
+  const annual = groupPlans.find((p) => p.interval === 'annual')
+  // Prefer whichever exists for name/description/entitlements — a tier need
+  // not offer both intervals.
+  const representative = monthly ?? annual ?? groupPlans[0]
+  return { group, monthly, annual, representative }
+})
+---
+
+<Base title="Pricing">
+  <main>
+    <h1>Pricing</h1>
+
+    {
+      tiers.length === 0 ? (
+        <p data-testid="pricing-empty">
+          Pricing is coming soon. In the meantime, <a href={appUrl}>open the application</a>.
+        </p>
+      ) : (
+        <>
+          <div class="billing-toggle" data-testid="billing-toggle">
+            <button type="button" data-interval="monthly" aria-pressed="true">
+              Monthly
+            </button>
+            <button type="button" data-interval="annual" aria-pressed="false">
+              Annual
+            </button>
+          </div>
+
+          <div class="plans" data-testid="plans">
+            {tiers.map(({ group, monthly, annual, representative }) => (
+              <article class="plan-card" data-testid="plan-card" data-group={group}>
+                <h2>{representative.name}</h2>
+                <p>{representative.description}</p>
+
+                {monthly && (
+                  <p
+                    class="plan-price"
+                    data-interval="monthly"
+                    data-testid="plan-price-monthly"
+                  >
+                    {formatAmount(monthly.amount, monthly.currency)}
+                    <span> / month</span>
+                  </p>
+                )}
+                {annual && (
+                  <p
+                    class="plan-price"
+                    data-interval="annual"
+                    data-testid="plan-price-annual"
+                    hidden={Boolean(monthly)}
+                  >
+                    {formatAmount(annual.amount, annual.currency)}
+                    <span> / year</span>
+                  </p>
+                )}
+
+                {representative.trial_days > 0 && <p class="plan-trial">{representative.trial_days}-day free trial</p>}
+
+                {representative.entitlements.length > 0 && (
+                  <ul class="plan-entitlements">
+                    {representative.entitlements.map((entitlement) => (
+                      <li>
+                        {entitlement.key}: {JSON.stringify(entitlement.value)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <a
+                  href={`${appUrl}/register?plan=${(monthly ?? annual)?.slug ?? ''}`}
+                  data-testid="plan-cta"
+                >
+                  Get started
+                </a>
+              </article>
+            ))}
+          </div>
+        </>
+      )
+    }
+
+    <nav>
+      <a href="/" data-testid="home-entry">Back home</a>
+    </nav>
+  </main>
+
+  <script>
+    // Client-side monthly/annual toggle. The website is static — no framework
+    // runtime — so this is a small, self-contained inline script rather than
+    // an island. It only ever shows/hides prices already rendered server-side;
+    // it never computes or invents a price.
+    const toggle = document.querySelector('[data-testid="billing-toggle"]')
+    if (toggle) {
+      const buttons = toggle.querySelectorAll<HTMLButtonElement>('button[data-interval]')
+      buttons.forEach((button) => {
+        button.addEventListener('click', () => {
+          const interval = button.dataset.interval
+          if (!interval) return
+
+          buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)))
+
+          document.querySelectorAll<HTMLElement>('.plan-price').forEach((price) => {
+            price.hidden = price.dataset.interval !== interval
+          })
+        })
+      })
+    }
+  </script>
+
+  <style>
+    .billing-toggle {
+      display: flex;
+      gap: 0.5rem;
+      margin-block: 1rem;
+    }
+    .billing-toggle button[aria-pressed='true'] {
+      font-weight: bold;
+    }
+    .plans {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .plan-card {
+      border: 1px solid;
+      padding: 1rem;
+      min-width: 16rem;
+    }
+  </style>
+</Base>
