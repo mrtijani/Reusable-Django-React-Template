@@ -138,4 +138,34 @@ describe('MemberListPage', () => {
       expect(put).toHaveBeenCalledWith('/api/v1/orgs/acme/members/11/role/', { role_id: 5 })
     })
   })
+
+  it('hides the remove button without org.members.remove', async () => {
+    renderMembers(['org.members.view'])
+
+    await waitFor(() => {
+      expect(screen.getByTestId('member-10')).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: 'Remove friend@example.com' })).not.toBeInTheDocument()
+  })
+
+  it('removes a member with DELETE and refreshes when the permission is held', async () => {
+    renderMembers(['org.members.view', 'org.members.remove'])
+    const del = vi.spyOn(client.api, 'del').mockResolvedValue({})
+    const get = vi.spyOn(client.api, 'get')
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Remove friend@example.com' })).toBeInTheDocument()
+    })
+
+    const callsBeforeClick = get.mock.calls.length
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Remove friend@example.com' }))
+
+    await waitFor(() => {
+      expect(del).toHaveBeenCalledWith('/api/v1/orgs/acme/members/11/')
+    })
+    await waitFor(() => {
+      expect(get.mock.calls.length).toBeGreaterThan(callsBeforeClick)
+    })
+  })
 })
