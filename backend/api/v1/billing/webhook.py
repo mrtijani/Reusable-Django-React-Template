@@ -84,8 +84,10 @@ class PaystackWebhookView(APIView):
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise MalformedWebhookPayloadError from exc
 
-        event_type = payload.get("event", "")
-        data = payload.get("data") or {}
+        event_type = payload.get("event", "") if isinstance(payload, dict) else ""
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            data = {}
         event_id = str(data["id"]) if "id" in data else hashlib.sha256(raw_body).hexdigest()
 
         now = timezone.now()
@@ -111,19 +113,36 @@ class PaystackWebhookView(APIView):
         return Response(status=status.HTTP_200_OK)
 
 
+def _resolve_subscription(metadata: dict) -> Subscription | None:
+    """Look up the webhook's correlated subscription, never raising.
+
+    `subscription_id` comes from provider-formatted / attacker-influenced
+    webhook metadata, so it may be missing, empty, or non-numeric. Any value
+    that cannot be resolved to a real subscription is treated identically to
+    an absent one — resolved as `None` — rather than raising ValueError/
+    TypeError out of `filter(pk=...)`, which would surface as an unenveloped
+    500 and, worse, get permanently dropped on Paystack's retry once the
+    WebhookEvent row is already recorded as handled.
+    """
+    subscription_id = metadata.get("subscription_id") if isinstance(metadata, dict) else None
+    if subscription_id is None:
+        return None
+    try:
+        return (
+            Subscription.objects.filter(pk=subscription_id)
+            .select_related("organization", "plan")
+            .first()
+        )
+    except (ValueError, TypeError):
+        return None
+
+
 def _handle_charge_success(*, data: dict, now: dt.datetime) -> None:
     reference = data.get("reference", "")
     amount = data.get("amount", 0)
     metadata = data.get("metadata") or {}
-    subscription_id = metadata.get("subscription_id")
 
-    subscription = (
-        Subscription.objects.filter(pk=subscription_id)
-        .select_related("organization", "plan")
-        .first()
-        if subscription_id is not None
-        else None
-    )
+    subscription = _resolve_subscription(metadata)
     if subscription is None:
         # No correlatable subscription — nothing more can be attributed, but
         # the delivery is still recorded (above) so Paystack is not retried.
@@ -182,15 +201,8 @@ def _handle_charge_failed(*, data: dict, now: dt.datetime) -> None:
     reference = data.get("reference", "")
     amount = data.get("amount", 0)
     metadata = data.get("metadata") or {}
-    subscription_id = metadata.get("subscription_id")
 
-    subscription = (
-        Subscription.objects.filter(pk=subscription_id)
-        .select_related("organization", "plan")
-        .first()
-        if subscription_id is not None
-        else None
-    )
+    subscription = _resolve_subscription(metadata)
     if subscription is None:
         logger.warning("charge failure webhook with no resolvable subscription: ref=%s", reference)
         return

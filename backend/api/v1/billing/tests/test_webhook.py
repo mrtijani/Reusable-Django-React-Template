@@ -54,6 +54,51 @@ def test_bad_signature_rejected() -> None:
     )
     assert resp.status_code == 400
     assert resp.data["error"]["code"]
+    assert WebhookEvent.objects.count() == 0
+    assert Payment.objects.count() == 0
+    assert Subscription.objects.count() == 0
+
+
+def test_missing_signature_header_rejected() -> None:
+    body = json.dumps({"event": "charge.success", "data": {"id": 1}}).encode()
+    resp = APIClient().post(
+        "/api/v1/billing/webhook/paystack/",
+        data=body,
+        content_type="application/json",
+    )
+    assert resp.status_code == 400
+    assert resp.data["error"]["code"]
+    assert WebhookEvent.objects.count() == 0
+    assert Payment.objects.count() == 0
+    assert Subscription.objects.count() == 0
+
+
+@pytest.mark.parametrize("subscription_id", ["abc", "", None])
+def test_charge_success_with_unresolvable_subscription_id_does_not_crash(
+    org: Organization, subscription_id: str | None
+) -> None:
+    metadata = {} if subscription_id is None else {"subscription_id": subscription_id}
+    payload = {
+        "event": "charge.success",
+        "data": {
+            "id": 4242,
+            "reference": "ref_garbage",
+            "amount": 500000,
+            "status": "success",
+            "authorization": {"authorization_code": "AUTH"},
+            "customer": {"customer_code": "CUS"},
+            "metadata": metadata,
+        },
+    }
+
+    resp = _post(payload)
+
+    assert resp.status_code == 200
+    assert WebhookEvent.objects.filter(provider="paystack", event_id="4242").count() == 1
+    event = WebhookEvent.objects.get(provider="paystack", event_id="4242")
+    assert event.processed_at is not None
+    assert Payment.objects.filter(status=Payment.Status.SUCCESS).count() == 0
+    assert not Subscription.objects.filter(status=Subscription.Status.ACTIVE).exists()
 
 
 def test_charge_success_activates_and_is_idempotent(org: Organization) -> None:
