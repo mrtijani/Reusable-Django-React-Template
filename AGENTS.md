@@ -3,6 +3,12 @@
 Rules for coding agents working in this repository. These are requirements, not
 suggestions. A change that violates them is not done, regardless of whether it works.
 
+This is the **tactical** layer (see `CLAUDE.md`'s layering): subordinate to the
+architectural invariants in `CLAUDE.md`, and governing the operational instructions in
+`sprint_status.md`, specs, and plans. A plan cannot authorize breaking a rule here — if one
+appears to, stop and flag it. Written to be quoted in slices: when a task needs a rule, the
+relevant section travels with it.
+
 ## Required reading order
 
 1. `sprint_status.md` — what the current priority is. Start here, every session.
@@ -178,6 +184,43 @@ recorded and observable — never swallowed.
   true`) are deliberate, narrow exceptions with a documented reason in each file. Do not add
   entries to either file reflexively just to make an install succeed — that defeats the
   protection for every project built from this template.
+
+## Commands
+
+All commands assume the stack is running (`docker compose up -d`) and are run from the
+repository root.
+
+```bash
+cp .env.example .env          # first-time setup
+docker compose up -d --build  # start all seven services
+docker compose ps             # check service health
+docker compose logs -f backend
+docker compose down -v        # stop and destroy volumes
+
+bash scripts/test.sh          # full quality gate (POSIX)
+powershell -File scripts/test.ps1   # full quality gate (Windows)
+```
+
+Backend-specific, run inside the container:
+
+```bash
+docker compose exec backend pytest                                  # whole suite
+docker compose exec backend pytest domains/accounts/tests/test_authentication.py -v   # one file
+docker compose exec backend pytest domains/accounts/tests/test_authentication.py::test_correct_credentials_return_the_user -v  # one test
+docker compose exec backend python manage.py migrate
+docker compose exec backend python manage.py makemigrations
+docker compose exec backend ruff check --fix .
+docker compose exec backend mypy .
+```
+
+Frontend and website:
+
+```bash
+docker compose exec frontend pnpm test        # vitest
+docker compose exec frontend pnpm typecheck
+docker compose exec website pnpm check        # astro check
+cd frontend && pnpm test:e2e                  # Playwright: health smoke + full identity flow, against the running stack
+```
 
 ## Testing
 

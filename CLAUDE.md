@@ -1,42 +1,37 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Strategic guidance for this repository: what it is, the architectural invariants, the
+delivery roadmap, and where everything lives. For *how* to work — rules, commands, testing,
+git — read `AGENTS.md`. For *what to build now*, read `sprint_status.md`.
 
-## Current state
+## How this repository's guidance is layered
 
-Phases 1 (Foundation) and 2 (Identity and Access) are complete. On top of the walking
-skeleton, the backend has three domains — `accounts`, `organizations`, `access` — providing
-cookie-based JWT authentication, organizations with database-stored per-org roles, and
-backend-enforced authorization; the React app has the auth and org-management UI. See
-`sprint_history.md` for the Phase 2 record.
+Three layers, highest authority first. When they conflict, the higher layer wins.
 
-Next: Phase 3 — Billing. Read `sprint_status.md` for the current priority and the two
-planning notes carried forward from Phase 2 (generate frontend types from the OpenAPI
-schema; reuse the established locking / CSRF / provider-boundary patterns).
+- **Strategic — this file.** The repository's purpose, the architectural invariants, the
+  delivery roadmap, and the map below. Changes rarely, and is loaded into every session, so
+  it stays short.
+- **Tactical — `AGENTS.md`.** How work must be done: the enforced rules and their
+  mechanisms, coding / testing / git expectations, commands, known exceptions, and the
+  definition of done. Read it at the start of every session; it is written to be quoted in
+  slices to a subagent working on a single task.
+- **Operational — `sprint_status.md`, and the specs and plans under `docs/superpowers/`.**
+  What to build now, and how, for the current sprint. Disposable, replaced each sprint.
+  `sprint_history.md` is the record of closed sprints.
+
+**Precedence.** An operational instruction never authorizes violating a tactical rule, and
+a tactical rule never overrides a strategic invariant. If a spec or plan appears to require
+breaking an architectural invariant, stop and flag it — do not follow it. This is the
+guardrail that keeps a detailed plan from quietly overriding the architecture.
 
 ## What is being built
 
 A **reusable, private Git template repository** for full-stack products — not a product itself. Projects are created *from* the template and then diverge; each generated product gets its own independent git history and does **not** merge continuously from the template. Anything added here should be product-agnostic, or explicitly a placeholder a new project is expected to replace.
 
-## Target repository structure
+## Architectural invariants
 
-```text
-project/
-├── backend/          Django — business logic, data, auth, APIs, billing, notifications, email, Celery tasks
-├── frontend/         React — authenticated product experience, dashboards, admin, user workflows
-├── website/          Astro — public site: landing, pricing, docs, lead gen, registration entry points
-├── docs/
-├── scripts/
-├── compose.yaml      Coordinates backend, frontend, website, PostgreSQL, Redis, Celery worker, Celery beat
-├── .env.example
-├── AGENTS.md
-├── sprint_status.md
-└── sprint_history.md
-```
-
-## Architectural rules
-
-These are the constraints most likely to be violated by ordinary Django/React work, and the reason the template exists:
+The constraints most likely to be violated by ordinary Django/React work, and the reason the
+template exists. `AGENTS.md` holds the mechanisms that enforce them.
 
 - **Business rules live in domain modules, never in views, API endpoints, React components, middleware, or Celery tasks.** Those layers orchestrate; they do not decide.
 - **Keep presentation, application workflows, business logic, data access, external integrations, middleware, and background processing separated.** Each business domain must be independently testable.
@@ -44,19 +39,10 @@ These are the constraints most likely to be violated by ordinary Django/React wo
 - **Authorization is enforced in the backend.** Frontend route protection is UX, never the security control.
 - Celery failures must be recorded and observable, not silently swallowed.
 
-## Agent workflow files
+## Delivery roadmap
 
-The template ships three files that coding agents are expected to read and maintain:
-
-- `AGENTS.md` — architectural rules, required reading order, coding/testing expectations, git workflow, definition of done.
-- `sprint_status.md` — active sprint: objective, planned work, current priority, WIP, completed, blockers, acceptance conditions, test status.
-- `sprint_history.md` — completed sprints: scope, decisions, problems, deferred work, technical debt, lessons, recommended next steps.
-
-**Updating the sprint documents is part of implementing a change, not a follow-up chore.** When these files exist, read `sprint_status.md` before starting work to find the current priority.
-
-## Delivery phases
-
-Build in this order; later phases assume the earlier ones:
+Build in this order; later phases assume the earlier ones. `sprint_status.md` says which
+phase is current.
 
 1. **Foundation** — repo structure, Docker environment, Django/React/Astro apps, PostgreSQL + Redis, testing and sprint-tracking scaffolding.
 2. **Identity and access** — authentication, user management, roles/permissions, protected APIs and frontend routes.
@@ -64,39 +50,18 @@ Build in this order; later phases assume the earlier ones:
 4. **Communications** — in-app notifications, email, user preferences, background delivery.
 5. **Production readiness** — health checks, logging, security review, deployment docs, performance review, validation against a real sample product.
 
-## Commands
+## Where things live
 
-All commands assume the stack is running (`docker compose up -d`) and are run from the
-repository root.
-
-```bash
-cp .env.example .env          # first-time setup
-docker compose up -d --build  # start all seven services
-docker compose ps             # check service health
-docker compose logs -f backend
-docker compose down -v        # stop and destroy volumes
-
-bash scripts/test.sh          # full quality gate (POSIX)
-powershell -File scripts/test.ps1   # full quality gate (Windows)
-```
-
-Backend-specific, run inside the container:
-
-```bash
-docker compose exec backend pytest                                  # whole suite
-docker compose exec backend pytest domains/accounts/tests/test_authentication.py -v   # one file
-docker compose exec backend pytest domains/accounts/tests/test_authentication.py::test_correct_credentials_return_the_user -v  # one test
-docker compose exec backend python manage.py migrate
-docker compose exec backend python manage.py makemigrations
-docker compose exec backend ruff check --fix .
-docker compose exec backend mypy .
-```
-
-Frontend and website:
-
-```bash
-docker compose exec frontend pnpm test        # vitest
-docker compose exec frontend pnpm typecheck
-docker compose exec website pnpm check        # astro check
-cd frontend && pnpm test:e2e                  # Playwright: health smoke + full identity flow, against the running stack
+```text
+project/
+├── backend/          Django — business logic, data, auth, APIs, billing, notifications, email, Celery tasks
+├── frontend/         React — authenticated product experience, dashboards, admin, user workflows
+├── website/          Astro — public site: landing, pricing, docs, lead gen, registration entry points
+├── docs/             the product PRD and the specs/plans under docs/superpowers/
+├── scripts/
+├── compose.yaml      Coordinates backend, frontend, website, PostgreSQL, Redis, Celery worker, Celery beat
+├── .env.example
+├── AGENTS.md         tactical layer — how work must be done
+├── sprint_status.md  operational — current priority and roadmap
+└── sprint_history.md the record of closed sprints
 ```
