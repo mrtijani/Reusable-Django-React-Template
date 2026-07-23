@@ -26,8 +26,11 @@ register, verify-email, forgot-password, and reset-password screens, wired into
 routing at the app root) is complete. Task 19 (the organization switcher, member
 list with invite and role assignment, and role editor rendering the permission
 catalogue as checkboxes, mounted at `/orgs`, `/orgs/:slug/members`, and
-`/orgs/:slug/roles`) is complete. Next: Task 20 — see `.superpowers/sdd/` for its
-brief.
+`/orgs/:slug/roles`) is complete. Task 20 (unstyled `/register` and `/login`
+entry points on the Astro public site, plus a landing-page link, all linking
+into the React app via the already-documented `PUBLIC_APP_URL`) is complete.
+Next: Task 21 — see `.superpowers/sdd/` for its brief. Task 21 closes out
+Phase 2.
 
 ## Completed
 
@@ -700,6 +703,21 @@ brief.
   Frontend suite is now 50 tests (41 carried over from Task 18 unchanged,
   plus 9 new: 5 `MemberListPage.test.tsx`, 4 `RoleEditorPage.test.tsx`). See
   `.superpowers/sdd/task-19-report.md`.
+
+- Task 20: Added `website/src/pages/register.astro` and
+  `website/src/pages/login.astro`, and linked both from
+  `website/src/pages/index.astro`. Each page reads `import.meta.env.PUBLIC_APP_URL`
+  (already defined in `.env.example` and already passed to the `website` service
+  in `compose.yaml`, and already read by `index.astro` for its existing
+  "Open the application" link) to build links into the React app's `/register`
+  and `/login` routes — no new environment variable was introduced. `website/`
+  still contains no authentication logic: these pages only link to the app,
+  where the cookie/CSRF story lives; they do not post credentials or read
+  session state. `pnpm check` reports 0 errors/warnings/hints; `pnpm build`
+  produces three static pages (`/`, `/register`, `/login`); the built HTML for
+  `/register` and `/login` contains the actual `PUBLIC_APP_URL` value, not a
+  literal `undefined` or a silently-defaulted `localhost`. See
+  `.superpowers/sdd/task-20-report.md`.
 
 Phase 1's completed work is recorded in `sprint_history.md`.
 
