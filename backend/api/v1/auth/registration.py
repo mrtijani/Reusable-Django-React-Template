@@ -1,0 +1,79 @@
+"""Composing registration's two domain calls.
+
+Registration touches two domains: domains/accounts creates the person, and
+domains/organizations gives them somewhere to be. Neither calls the other —
+domains/accounts must not import domains/organizations, because "every new user
+gets their own organization" is a product policy, not an identity rule, and
+because domains/organizations already imports domains/accounts, so the reverse
+import would be a genuine cycle between two domains that are meant to be
+independently testable.
+
+So the composition lives here, at the delivery layer, where composition belongs.
+A generated product that does invite-only onboarding, or that puts everyone in a
+single shared tenant, replaces this one small module and leaves both domains
+alone.
+
+This module still makes no business decisions. "Convert invitations if there are
+any, otherwise create an organization" is a policy statement about which domain
+call to make, and every rule inside either call is enforced by the domain.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+
+from django.contrib.auth.base_user import AbstractBaseUser
+from django.db import transaction
+
+from domains.accounts import services as accounts_services
+from domains.accounts.ports import EmailSender
+from domains.organizations import services as org_services
+from domains.organizations.models import Membership
+
+
+@dataclasses.dataclass(frozen=True)
+class RegistrationResult:
+    """The new user and the memberships they landed in."""
+
+    user: AbstractBaseUser
+    memberships: list[Membership]
+
+
+@transaction.atomic
+def register_with_organization(
+    *,
+    email: str,
+    password: str,
+    send_email: EmailSender,
+    now: dt.datetime,
+    verification_url: str,
+) -> RegistrationResult:
+    """Register a user, then place them in an organization.
+
+    One transaction: a user who exists without any organization cannot see a
+    single org-scoped endpoint, so a half-applied registration is worse than a
+    failed one.
+
+    A registrant with a live invitation is joining someone else's organization,
+    not founding one — creating one anyway would leave every invited user with a
+    stray empty tenant on their first login.
+    """
+    user = accounts_services.register_user(
+        email=email,
+        password=password,
+        send_email=send_email,
+        now=now,
+        verification_url=verification_url,
+    )
+
+    memberships = org_services.convert_pending_invitations(user=user, now=now)
+    if not memberships:
+        organization = org_services.create_organization(
+            name=org_services.default_organization_name(email),
+            owner=user,
+            now=now,
+        )
+        memberships = list(Membership.objects.filter(organization=organization, user=user))
+
+    return RegistrationResult(user=user, memberships=memberships)

@@ -54,6 +54,7 @@ from .exceptions import (
     InvalidTokenError,
     WrongCurrentPasswordError,
 )
+from .registration import register_with_organization
 from .serializers import (
     ChangePasswordSerializer,
     EmailSerializer,
@@ -92,7 +93,7 @@ class RegisterView(CsrfProtectedAPIView):
         payload = RegisterSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         try:
-            user = services.register_user(
+            result = register_with_organization(
                 email=payload.validated_data["email"],
                 password=payload.validated_data["password"],
                 send_email=QueuedEmailSender(),
@@ -101,7 +102,7 @@ class RegisterView(CsrfProtectedAPIView):
             )
         except EmailAlreadyRegistered as exc:
             raise EmailAlreadyRegisteredError from exc
-        return Response(user_payload(user), status=status.HTTP_201_CREATED)
+        return Response(user_payload(result.user), status=status.HTTP_201_CREATED)
 
 
 class VerifyEmailView(CsrfProtectedAPIView):

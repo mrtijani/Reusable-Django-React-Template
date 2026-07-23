@@ -552,3 +552,58 @@ def delete_role(*, role: Role) -> None:
 
     RolePermission.objects.filter(role=role).delete()
     role.delete()
+
+
+def default_organization_name(email: str) -> str:
+    """Name a personal organization from an address.
+
+    Nothing better is available at registration — the form asks for an email and
+    a password, and asking for an organization name up front is a conversion tax
+    on a user who does not yet know what the product is. The name is editable
+    afterwards, so the only requirement is that it be recognisable.
+    """
+    local_part = _normalise_email(email).split("@")[0]
+    return f"{local_part}'s organization"
+
+
+def pending_invitations(*, email: str, now: dt.datetime) -> list[Invitation]:
+    """Every live invitation issued to this address."""
+    return list(
+        Invitation.objects.filter(
+            email=_normalise_email(email),
+            accepted_at__isnull=True,
+            expires_at__gt=now,
+        ).select_related("organization", "role")
+    )
+
+
+@transaction.atomic
+def convert_pending_invitations(
+    *,
+    user: User,
+    now: dt.datetime,
+) -> list[Membership]:
+    """Turn every live invitation for this user's address into a membership.
+
+    Called when an invited address registers. No token is required here, and that
+    is deliberate rather than lax: registering with the invited address is
+    already control of that address, and the verification email that follows
+    proves it before the account can be used at all. Requiring the emailed token
+    as well would strand anyone who clicked "register" instead of the invite
+    link.
+    """
+    memberships: list[Membership] = []
+    for invitation in pending_invitations(email=getattr(user, "email", ""), now=now):
+        membership, _ = Membership.objects.update_or_create(
+            organization=invitation.organization,
+            user=user,
+            defaults={
+                "role": invitation.role,
+                "status": Membership.Status.ACTIVE,
+                "joined_at": now,
+            },
+        )
+        invitation.accepted_at = now
+        invitation.save(update_fields=["accepted_at"])
+        memberships.append(membership)
+    return memberships

@@ -1,0 +1,139 @@
+"""Registration's tenancy side effects, asserted at the layer that composes them."""
+
+import datetime as dt
+
+import pytest
+from django.contrib.auth import get_user_model
+from rest_framework.response import Response
+from rest_framework.test import APIClient
+
+from domains.accounts.tests.conftest import FakeEmailSender
+from domains.organizations import services
+from domains.organizations.models import Invitation, Membership, Organization
+
+pytestmark = pytest.mark.django_db
+
+User = get_user_model()
+
+# Invitations created here must still be live when the registration endpoint
+# below calls it with the real clock (django.utils.timezone.now()), so this is
+# derived from "now" rather than a fixed historical instant.
+T0 = dt.datetime.now(dt.UTC)
+
+
+@pytest.fixture
+def client() -> APIClient:
+    return APIClient()
+
+
+def _register(client: APIClient, email: str = "new@example.com") -> Response:
+    return client.post(
+        "/api/v1/auth/register/",
+        {"email": email, "password": "pw-longenough-12345"},
+        format="json",
+    )
+
+
+def test_registration_creates_an_organization(client: APIClient) -> None:
+    response = _register(client)
+
+    assert response.status_code == 201
+    user = User.objects.get(email="new@example.com")
+    membership = Membership.objects.get(user=user)
+    assert membership.status == Membership.Status.ACTIVE
+    assert membership.role.name == services.OWNER
+
+
+def test_the_organization_is_named_after_the_registrant(client: APIClient) -> None:
+    _register(client, email="ada@example.com")
+    assert Organization.objects.get().name == "ada's organization"
+
+
+def test_two_registrants_with_the_same_local_part_get_distinct_slugs(
+    client: APIClient,
+) -> None:
+    _register(client, email="ada@example.com")
+    _register(client, email="ada@other.example.com")
+    assert Organization.objects.count() == 2
+    assert len(set(Organization.objects.values_list("slug", flat=True))) == 2
+
+
+def test_a_failed_registration_creates_no_organization(client: APIClient) -> None:
+    _register(client)
+    before = Organization.objects.count()
+
+    response = _register(client)
+
+    assert response.status_code == 409
+    assert Organization.objects.count() == before
+
+
+def test_a_failure_creating_the_organization_rolls_back_the_new_user(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user and the organization are one atomic write.
+
+    Without transaction.atomic() around the orchestration, register_user's write
+    would already be committed by the time create_organization blows up, leaving
+    a real, unverified, org-less user in the database that can never reach a
+    single org-scoped endpoint. Proving the rollback means provoking exactly
+    that failure and asserting the user row does not survive it either.
+    """
+    from api.v1.auth import registration as registration_module
+
+    def _boom(*args: object, **kwargs: object) -> Organization:
+        raise RuntimeError("simulated organization-creation failure")
+
+    monkeypatch.setattr(registration_module.org_services, "create_organization", _boom)
+
+    with pytest.raises(RuntimeError):
+        _register(client, email="rollback@example.com")
+
+    assert not User.objects.filter(email="rollback@example.com").exists()
+    assert Organization.objects.count() == 0
+
+
+def test_registering_with_a_pending_invitation_joins_that_organization(
+    client: APIClient,
+) -> None:
+    owner = User.objects.create_user(email="owner@example.com", password="pw-12345")
+    org = services.create_organization(name="Acme", owner=owner, now=T0)
+    services.invite_member(
+        organization=org,
+        email="invitee@example.com",
+        role=services.system_role(organization=org, name=services.MEMBER),
+        invited_by=owner,
+        send_email=FakeEmailSender(),
+        now=T0,
+        invite_url="https://app.example.com/invitations/accept",
+    )
+
+    response = _register(client, email="invitee@example.com")
+
+    assert response.status_code == 201
+    user = User.objects.get(email="invitee@example.com")
+    membership = Membership.objects.get(user=user)
+    assert membership.organization == org
+    assert membership.role.name == services.MEMBER
+
+
+def test_an_invited_registrant_gets_no_organization_of_their_own(
+    client: APIClient,
+) -> None:
+    """Otherwise every invited user starts with a stray empty tenant."""
+    owner = User.objects.create_user(email="owner@example.com", password="pw-12345")
+    org = services.create_organization(name="Acme", owner=owner, now=T0)
+    services.invite_member(
+        organization=org,
+        email="invitee@example.com",
+        role=services.system_role(organization=org, name=services.MEMBER),
+        invited_by=owner,
+        send_email=FakeEmailSender(),
+        now=T0,
+        invite_url="https://app.example.com/invitations/accept",
+    )
+
+    _register(client, email="invitee@example.com")
+
+    assert Organization.objects.count() == 1
+    assert Invitation.objects.get().accepted_at is not None
