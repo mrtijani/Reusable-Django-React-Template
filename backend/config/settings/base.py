@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "domains.accounts",
     "domains.organizations",
     "domains.billing",
+    "domains.payments",
 ]
 
 # Substituting the user model is only possible on a database that has never
