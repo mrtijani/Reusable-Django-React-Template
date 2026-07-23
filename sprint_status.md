@@ -21,8 +21,10 @@ organization context — memberships, active organization, resolved permissions)
 complete. This closes Part B (backend identity and access). Task 16 (the API client
 — `frontend/src/api/client.ts` — with CSRF and coalesced refresh) opens Part C and is
 complete. Task 17 (`AuthProvider`, `<ProtectedRoute>`, and `usePermission`, hydrating
-session state from `/auth/me/` via that client) is complete. Next: Task 18 — the
-login/registration screens that consume `AuthProvider`.
+session state from `/auth/me/` via that client) is complete. Task 18 (the login,
+register, verify-email, forgot-password, and reset-password screens, wired into
+routing at the app root) is complete. Next: Task 19 — the organization screens
+(switcher, members, roles).
 
 ## Completed
 
@@ -560,6 +562,85 @@ login/registration screens that consume `AuthProvider`.
   Frontend suite is now 25 tests (16 existing plus 9 new: 6 in
   `AuthProvider.test.tsx`, 3 in `ProtectedRoute.test.tsx`). See
   `.superpowers/sdd/task-17-report.md`.
+
+- Task 18: Added the five auth screens (`frontend/src/pages/auth/`) —
+  `LoginPage`, `RegisterPage`, `VerifyEmailPage`, `ForgotPasswordPage`,
+  `ResetPasswordPage` — plus `HomePage` (the Phase 1 health panel, now behind
+  auth, showing the signed-in user's email and a sign-out button), and wired
+  all six into `react-router` at `/login`, `/register`, `/verify`,
+  `/forgot-password`, `/reset-password`, and `/` (the last gated by Task 17's
+  `<ProtectedRoute>`). `AuthProvider` is now mounted in `main.tsx`, wrapping
+  `App`. These are unstyled placeholders — no CSS framework, no component
+  library — but every input has a `<label htmlFor>`, every error is
+  associated via `aria-describedby`, form-level errors live in a
+  `role="alert"` region, and every submit button disables while its request
+  is in flight. `forgot-password` and the account-unverified resend both show
+  the identical message regardless of whether the address exists, matching
+  the backend's account-enumeration-safe 204. Added
+  `@testing-library/user-event` (`^14.6.1`) as a devDependency to drive real
+  typing/click interaction in tests; it had already cleared pnpm's
+  `minimumReleaseAge` quarantine, so no `pnpm-workspace.yaml` change was
+  needed. `vite.config.ts` gained an explicit `appType: 'spa'` so a hard
+  refresh of a client-routed path (e.g. `/login`) is served `index.html`
+  instead of 404ing.
+  Deviation from the brief (contract correction, caught before coding, per
+  the coordinator's explicit direction): the brief's `RegisterPage` included
+  a required "Organization name" field wired to `register(email, password,
+  organizationName)`, sent to the backend as `organization_name`. The real
+  `RegisterSerializer` (`backend/api/v1/auth/serializers.py`) accepts only
+  `email` and `password` — there is no `organization_name` field, and
+  `domains/organizations/services.py::default_organization_name` documents
+  this as deliberate product policy (asking for an org name before the user
+  knows the product is a conversion tax; the name is derived from the email
+  address and is renamed later in org settings). The brief's version would
+  have shipped a required-looking field whose value the backend silently
+  discards — a lying form. Removed the field from `RegisterPage`, replaced
+  its copy with an honest one-liner about the automatic name, and corrected
+  Task 17's `AuthProvider.register` signature from `(email, password,
+  organizationName)` to `(email, password)` — a signature built against the
+  same stale contract, fixed here rather than left in place, since Task 17
+  had not shipped a test exercising `register()` directly to protect it.
+  While already editing `AuthProvider.tsx`, extracted the mount effect's and
+  `hydrate`'s duplicated success/failure session-mapping into a single pure
+  `applyMeResult` helper both now call (Task 17's review note; not otherwise
+  in scope for Task 18).
+  Two further contract corrections, same root cause: the brief's
+  `ResetPasswordPage` posted `{token, password}`, but
+  `ResetPasswordSerializer` names that field `new_password` — fixed to match.
+  The brief's `VerifyEmailPage` set state synchronously inside a `useEffect`
+  for the missing-token case, which `eslint-plugin-react-hooks`'s
+  `set-state-in-effect` rule rejects; restructured so the missing-token state
+  is derived directly at render (a fact about the URL, not an effect
+  outcome), leaving the effect to handle only the actual network request.
+  Also fixed a real bug caught by the test suite, not the brief: `handleSubmit`
+  in `ForgotPasswordPage`'s original code used `try/finally` with no `catch`,
+  so a rejected `api.post` (the always-204 endpoint failing at the network
+  level) surfaced as an unhandled promise rejection instead of being silently
+  absorbed as the neutral-outcome design requires; added the `catch`.
+  Test rigour beyond the brief's single `LoginPage.test.tsx`: added
+  `RegisterPage.test.tsx` (no organization field present; posts only email
+  and password; shows the `email_already_registered` error),
+  `VerifyEmailPage.test.tsx` (posts the token from `?token=`, success,
+  invalid-token error, missing-token case), `ForgotPasswordPage.test.tsx`
+  (asserts the identical neutral message for both a normal post and a
+  network-level failure — not just "known vs. unknown address," since the
+  backend never actually reveals that distinction to the client), and
+  `ResetPasswordPage.test.tsx` (missing token, correct `new_password` field
+  name on submit, invalid-token error).
+  The existing Playwright smoke test (`frontend/e2e/health.spec.ts`) asserted
+  on the health panel at `/`, which is now behind `<ProtectedRoute>` — an
+  anonymous browser is redirected to `/login` before ever seeing it. Building
+  the authenticated version of that smoke test (a real register → verify →
+  login flow against the live backend) is Task 21's job, which owns the full
+  e2e auth flow. Rewrote the test, in scope for this task only, to assert
+  what Task 18 actually changed: an anonymous visit to `/` redirects to
+  `/login` and the login screen it lands on is real (labelled inputs
+  present), not that authenticated health data renders.
+  Frontend suite is now 41 tests across 10 files (25 carried over from Task
+  16/17 unchanged, plus 16 new: 4 `LoginPage`, 3 `RegisterPage`, 3
+  `VerifyEmailPage`, 2 `ForgotPasswordPage`, 3 `ResetPasswordPage`, and
+  `App.test.tsx`'s existing 4 cases reframed onto `HomePage` with one added
+  `signed-in-as` assertion). See `.superpowers/sdd/task-18-report.md`.
 
 Phase 1's completed work is recorded in `sprint_history.md`.
 
