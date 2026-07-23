@@ -1,0 +1,17 @@
+---
+import Base from '../layouts/Base.astro'
+
+// See register.astro: this is a link, not a login form.
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173'
+---
+
+<Base title="Sign in">
+  <main>
+    <h1>Sign in</h1>
+    <p>Signing in happens in the application.</p>
+    <a href={`${appUrl}/login`} data-testid="login-link">Continue to sign in</a>
+    <p>
+      No account yet? <a href="/register" data-testid="register-link">Create one</a>
+    </p>
+  </main>
+</Base>
