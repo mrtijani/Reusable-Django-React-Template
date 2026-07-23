@@ -18,9 +18,10 @@ invitations/role CRUD, and the org-scoped HTTP surface with `HasOrgPermission`) 
 complete. Task 15 (registration creates an organization, and pending invitations
 convert on registration) is complete. Task 15a (`/api/v1/auth/me/` now carries
 organization context — memberships, active organization, resolved permissions) is
-complete. This closes Part B (backend identity and access). Next: Task 16, the
-start of Part C — the React frontend (`AuthProvider`, `usePermission`, protected
-routes, the organization switcher) hydrating from this endpoint.
+complete. This closes Part B (backend identity and access). Task 16 (the API client
+— `frontend/src/api/client.ts` — with CSRF and coalesced refresh) opens Part C and is
+complete. Next: Task 17 — `AuthProvider`, hydrating session state from `/auth/me/`
+via this client.
 
 ## Completed
 
@@ -470,6 +471,41 @@ routes, the organization switcher) hydrating from this endpoint.
   (`bash scripts/test.sh`) re-run clean; `lint-imports` still 2 kept, 0 broken,
   zero `ignore_imports` exemptions. See `.superpowers/sdd/task-15a-report.md`,
   "Fix: review findings," for full detail.
+
+- Task 16: Added `frontend/src/api/client.ts`, the single fetch-based API client
+  every future React component uses to talk to the backend. `apiRequest<T>` (plus
+  `api.get/post/patch/del` convenience wrappers) sends `credentials: "include"` on
+  every request so the httpOnly `access`/`refresh` cookies travel, attaches the
+  readable `csrftoken` cookie as `X-CSRFToken` on unsafe methods only, and
+  bootstraps that cookie via `GET /api/v1/auth/csrf/` when it is absent (a cold
+  browser's first POST). A 401 triggers exactly one `POST /api/v1/auth/refresh/`
+  followed by a single replay of the original request; concurrent 401s share one
+  in-flight refresh promise (`refreshInFlight`) rather than each firing their own —
+  load-bearing because Task 7 enabled `ROTATE_REFRESH_TOKENS`/
+  `BLACKLIST_AFTER_ROTATION`, so N independent refreshes would have the first
+  rotation blacklist the token the other N-1 present and log the user out. A
+  `sessionEnded` latch (cleared by `resetAuthState`) stops a failed refresh from
+  being retried on every subsequent request, and `onAuthLost` lets Task 17's
+  `AuthProvider` subscribe to "the refresh failed, you are logged out." The
+  `{"error": {"code", "message", "details"}}` envelope is parsed into a typed
+  `ApiError` (`status`, `code`, `details`); a non-envelope body (Django's CSRF
+  403 is plain text) degrades gracefully instead of throwing a `SyntaxError` from
+  `response.json()`.
+  Two of the brief's own test scenarios ("refreshes once and replays" and "does
+  not loop when the refresh itself fails") needed a `csrftoken` cookie seeded up
+  front: `RefreshView` is itself a `CsrfProtectedAPIView` (confirmed in
+  `backend/api/v1/auth/views.py`), so the client's internal refresh POST also runs
+  through the CSRF-bootstrap path, and with no pre-existing cookie that inserts an
+  extra fetch call the brief's mocked response sequences did not account for. A
+  real session reaching a 401 already has the cookie from an earlier action, so
+  the fix was to the tests' preconditions, not the client code, which matches the
+  brief verbatim. Two tests were added beyond the brief's seven: the CSRF cold-
+  bootstrap path before an unsafe request, and the non-envelope 403 body. The
+  coalescing test was confirmed load-bearing by temporarily removing the shared
+  in-flight promise: three concurrent 401s then produced three refresh calls (not
+  one), the test failed exactly as intended, and the fix was reverted. See
+  `.superpowers/sdd/task-16-report.md`. Frontend suite is 16 tests (7 existing plus
+  9 new). No dependency was added; no `any` introduced; TypeScript stays `^6.0.2`.
 
 Phase 1's completed work is recorded in `sprint_history.md`.
 
