@@ -105,6 +105,16 @@ three Playwright specs (health, identity, billing).
   than the new plan's full price for an upgrade requested very early in the current period,
   which is not a real-world proration outcome. Fixed by clamping the computed charge to the
   new plan's amount.
+- **The whole-branch review found the activation guard was TOCTOU** — `activate_from_charge`
+  was the one subscription mutator that did not re-`select_for_update`, and `create_invoice`
+  was a bare `create`, so a truly concurrent verify+webhook was prevented from
+  double-invoicing only *accidentally* by the `Invoice.number` unique collision. Fixed:
+  `activate_from_charge` now re-locks and no-ops outside `{INCOMPLETE, TRIALING}`, and
+  `Invoice.payment` became a `OneToOneField` with `create_invoice` using `get_or_create` — a
+  real one-invoice-per-payment invariant instead of an accidental one. (The two *narrow
+  crash-window* findings from the same review — a mid-webhook crash stranding a paid sub, and
+  a renewal double-charge on worker kill mid-charge — are recorded under Deferred work as
+  Phase 5 hardening, since both need structural verify-on-retry / dedup-on-processed work.)
 
 ### Deferred work
 
@@ -117,6 +127,21 @@ three Playwright specs (health, identity, billing).
 - The Astro pricing page has no "select this plan" call-to-action wired to checkout yet — it
   renders the catalogue and links to registration; picking a plan happens after sign-in on
   the React billing page.
+- **From the whole-branch review — two narrow asynchronous-delivery crash windows, left for
+  Phase 5 hardening** (both need structural work, not a one-liner; neither corrupts money in
+  the common path): (1) the webhook records the `WebhookEvent` (its own transaction) *before*
+  running the handler, and dedups on *any* recorded event — so a hard crash between
+  `finalize_payment` and `activate_from_charge`/`create_invoice` leaves a SUCCESS payment on
+  an INCOMPLETE subscription that the retry dedups away and `reconcile` (which only scans
+  `PENDING`) can't recover; fix by marking the event *processed* only after the handler
+  succeeds and deduping on processed, or by widening reconcile to re-check
+  non-`PENDING`-but-`INCOMPLETE` subscriptions. (2) `_renew_one`/`_end_trial_one` charge the
+  gateway with no PENDING row pre-recorded, so a worker kill between `charge_authorization`
+  and `finalize_payment` can double-charge the card on Celery redelivery; fix by pre-recording
+  a PENDING row (as checkout does) and verifying-on-retry.
+- `reconcile._reconcile_one` completes activation + invoice for a recovered INITIAL charge but
+  does **not** send the "payment received" email that `VerifyView` and the webhook send —
+  minor consistency gap, worth wiring in Phase 4/5.
 
 ### Technical debt
 
