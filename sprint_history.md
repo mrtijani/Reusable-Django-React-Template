@@ -164,6 +164,15 @@ three Playwright specs (health, identity, billing).
 - **A background sweep task needs an end-state assertion, not a doesn't-crash assertion** —
   `reconcile`'s original tests proved it ran without error while missing that it never
   actually fixed the case it existed to fix.
+- **The Playwright gate runs its three specs 3-workers-parallel, which saturates this WSL2
+  host** — the billing spec's webhook `POST` intermittently hit Playwright's 30s request
+  timeout ("Request context disposed") under that concurrent load, while the same spec passes
+  reliably run serially (`--workers=1`) and the webhook answers direct `curl`s in ~0.2s. A
+  second, self-inflicted confound: repeated full-gate re-runs exhaust the register throttle
+  (10/hr/IP), after which the *identity* spec starts failing at its register step too;
+  flushing the throttle cache (`redis-cli -n 3 flushdb`) resets it. Both are host/harness
+  environment effects, not product defects — worth knowing before chasing a "flaky" billing
+  e2e as a code bug. A CI-friendly follow-up would pin e2e `workers` low on constrained hosts.
 - **Stale anonymous volumes are a second, quieter failure mode after any Docker/WSL
   disruption**, distinct from a container simply being down — `docker compose up -d --build`
   reported success while replaying a pre-crash environment; `--renew-anon-volumes` is the
