@@ -161,6 +161,12 @@ services:
       - ./frontend:/app
       # Anonymous volume protects the image's node_modules from the bind mount.
       - /app/node_modules
+      # Same protection for a pnpm store: a host-side `pnpm install` (needed to
+      # run Playwright on the host) can drop a project-local `.pnpm-store/` into
+      # the source tree. Bind-mounted in, Vite's file watcher tries to watch its
+      # thousands of files and the container dies with ENOMEM. Shadow it so the
+      # container never sees the host store. `.pnpm-store/` is also gitignored.
+      - /app/.pnpm-store
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
@@ -183,6 +189,9 @@ services:
     volumes:
       - ./website:/app
       - /app/node_modules
+      # See the frontend service: shadow any host-created pnpm store so the
+      # dev-server file watcher never tries to watch it.
+      - /app/.pnpm-store
     ports:
       - "127.0.0.1:${WEBSITE_PORT:-4321}:4321"
 
