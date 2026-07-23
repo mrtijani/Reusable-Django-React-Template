@@ -21,13 +21,13 @@ a trial's card-auth hold) server-side, never taken from the request body —
 the client sends a plan *slug*, never an amount.
 
 Verify's idempotency relies on two guards, not one: domains.payments.services
-.record_payment is idempotent on provider_reference (a second call for a
-reference that already has a Payment row returns that row rather than
-inserting a second one, so replays and a webhook/verify race can never double
--record a charge), and the subscription's own status is checked before
-activate_from_charge runs (only fired while still INCOMPLETE), so a second
-verify call — or one that loses a race with the webhook — never re-activates
-or double-invoices an already-active subscription.
+.finalize_payment is idempotent on provider_reference (it transitions a
+PENDING row to the terminal status exactly once — a second call for a
+reference that has already settled returns that row unchanged rather than
+re-timing or flipping it), and the subscription's own status is checked
+before activate_from_charge runs (only fired while still INCOMPLETE), so a
+second verify call — or one that loses a race with the webhook — never
+re-activates or double-invoices an already-active subscription.
 """
 
 from __future__ import annotations
@@ -58,6 +58,7 @@ from integrations.paystack import get_payment_gateway
 
 from .exceptions import (
     AlreadySubscribedError,
+    ChargeFailedError,
     NoActiveSubscriptionError,
     NoPaymentMethodError,
     SamePlanError,
@@ -316,12 +317,13 @@ class CheckoutView(CsrfProtectedAPIView):
 class VerifyView(CsrfProtectedAPIView):
     """Confirm a gateway transaction and, the first time, apply its effect.
 
-    Idempotent by construction: record_payment never creates a second Payment
-    row for a reference it has already recorded (a replayed callback, or a
-    verify call that lost a race with the webhook, both land on the same
-    row), and activate_from_charge only ever runs while the subscription is
-    still INCOMPLETE — so a subscription the webhook already activated is
-    left exactly as it is, not re-activated or re-invoiced.
+    Idempotent by construction: finalize_payment transitions the PENDING row
+    CheckoutView recorded to a terminal status exactly once — a replayed
+    callback, or a verify call that lost a race with the webhook, both land
+    on the same already-settled row and get it back unchanged — and
+    activate_from_charge only ever runs while the subscription is still
+    INCOMPLETE — so a subscription the webhook already activated is left
+    exactly as it is, not re-activated or re-invoiced.
     """
 
     permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
@@ -340,7 +342,7 @@ class VerifyView(CsrfProtectedAPIView):
         result = gateway.verify_transaction(reference=reference)
 
         if not result.success:
-            payments_services.record_payment(
+            payments_services.finalize_payment(
                 organization=organization,
                 subscription=payment.subscription,
                 amount=payment.amount,
@@ -354,7 +356,7 @@ class VerifyView(CsrfProtectedAPIView):
             return Response(VerifyResultSerializer({"status": Payment.Status.FAILED}).data)
 
         payments_services.save_authorization(organization=organization, result=result, now=now)
-        payment = payments_services.record_payment(
+        payment = payments_services.finalize_payment(
             organization=organization,
             subscription=payment.subscription,
             amount=payment.amount,
@@ -388,12 +390,17 @@ class VerifyView(CsrfProtectedAPIView):
 
 
 class ChangePlanView(CsrfProtectedAPIView):
-    """Switch the org's plan, collecting a prorated upgrade charge if one is owed.
+    """Switch the org's plan, charging a prorated upgrade BEFORE applying it.
 
-    change_plan decides whether the switch is an immediate prorated upgrade or
-    a scheduled downgrade and, for an upgrade, returns the charge in integer
-    minor units; this view only collects it, against the org's saved default
-    payment method, and never computes it itself.
+    plan_change_preview decides whether the switch is an immediate prorated
+    upgrade or a scheduled downgrade and, for an upgrade, returns the charge
+    in integer minor units, without mutating the subscription. For an
+    upgrade with a nonzero charge, this view collects it first — against the
+    org's saved default payment method — and only calls change_plan (the
+    actual mutation) once the charge is confirmed to have succeeded, so a
+    declined card never leaves the org upgraded on a bare 200. A downgrade,
+    or an upgrade whose proration charge is zero, applies immediately since
+    nothing is owed.
     """
 
     permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
@@ -410,13 +417,13 @@ class ChangePlanView(CsrfProtectedAPIView):
             raise NoActiveSubscriptionError
 
         try:
-            subscription, charge = billing_services.change_plan(
+            is_upgrade, charge = billing_services.plan_change_preview(
                 subscription=subscription, new_plan=new_plan, now=now
             )
         except billing_errors.SamePlan as exc:
             raise SamePlanError from exc
 
-        if charge > 0:
+        if is_upgrade and charge > 0:
             method = payments_services.default_payment_method(organization=organization)
             if method is None:
                 raise NoPaymentMethodError
@@ -430,16 +437,36 @@ class ChangePlanView(CsrfProtectedAPIView):
                 authorization_code=method.authorization_code,
                 reference=reference,
             )
-            payments_services.record_payment(
+            if not result.success:
+                payments_services.finalize_payment(
+                    organization=organization,
+                    subscription=subscription,
+                    amount=charge,
+                    currency=new_plan.currency,
+                    purpose=Payment.Purpose.PLAN_CHANGE,
+                    provider_reference=reference,
+                    status=Payment.Status.FAILED,
+                    failure_reason=result.failure_reason,
+                    now=now,
+                )
+                raise ChargeFailedError
+
+            subscription, _ = billing_services.change_plan(
+                subscription=subscription, new_plan=new_plan, now=now
+            )
+            payments_services.finalize_payment(
                 organization=organization,
                 subscription=subscription,
                 amount=charge,
                 currency=new_plan.currency,
                 purpose=Payment.Purpose.PLAN_CHANGE,
                 provider_reference=reference,
-                status=Payment.Status.SUCCESS if result.success else Payment.Status.FAILED,
-                failure_reason=result.failure_reason,
+                status=Payment.Status.SUCCESS,
                 now=now,
+            )
+        else:
+            subscription, _ = billing_services.change_plan(
+                subscription=subscription, new_plan=new_plan, now=now
             )
 
         return Response(SubscriptionSerializer(_subscription_payload(subscription)).data)

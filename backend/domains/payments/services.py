@@ -78,6 +78,71 @@ def record_payment(
 
 
 @transaction.atomic
+def finalize_payment(
+    *,
+    organization: Organization,
+    subscription: Subscription | None,
+    amount: int,
+    currency: str,
+    purpose: str,
+    provider_reference: str,
+    status: str,
+    failure_reason: str = "",
+    now: dt.datetime,
+) -> Payment:
+    """Transition an existing pending Payment to a terminal state, idempotently.
+
+    Unlike record_payment (create-only-idempotent, so a PENDING row it
+    already recorded is never mutated), this is the transition path: verify
+    and the webhook both call it once a gateway result is known, to move the
+    PENDING row CheckoutView recorded into SUCCESS/FAILED, set paid_at, and
+    capture failure_reason.
+
+    Locks the matching row (if any) with SELECT ... FOR UPDATE, mirroring
+    record_payment:
+    - PENDING -> updated to the terminal `status` (paid_at set only when
+      status is SUCCESS) and saved; returned.
+    - Already terminal (SUCCESS/FAILED/REFUNDED) -> returned UNCHANGED, so a
+      replay/second verify can never flip or re-time an already-settled
+      payment.
+    - Absent -> created directly in the terminal state, so a webhook that
+      arrives before any pending row still records correctly. The insert is
+      guarded by the same nested-atomic + IntegrityError re-fetch pattern as
+      record_payment/record_webhook_event, so a concurrent insert for the
+      same reference returns the existing row instead of raising.
+    """
+    existing = (
+        Payment.objects.select_for_update().filter(provider_reference=provider_reference).first()
+    )
+    if existing is not None:
+        if existing.status != Payment.Status.PENDING:
+            return existing
+        existing.status = status
+        existing.paid_at = now if status == Payment.Status.SUCCESS else None
+        existing.failure_reason = failure_reason
+        existing.save(update_fields=["status", "paid_at", "failure_reason"])
+        return existing
+
+    paid_at = now if status == Payment.Status.SUCCESS else None
+    try:
+        with transaction.atomic():
+            return Payment.objects.create(
+                organization=organization,
+                subscription=subscription,
+                amount=amount,
+                currency=currency,
+                purpose=purpose,
+                provider_reference=provider_reference,
+                status=status,
+                failure_reason=failure_reason,
+                created_at=now,
+                paid_at=paid_at,
+            )
+    except IntegrityError:
+        return Payment.objects.get(provider_reference=provider_reference)
+
+
+@transaction.atomic
 def save_authorization(
     *, organization: Organization, result: ports.ChargeResult, now: dt.datetime
 ) -> PaymentMethod:

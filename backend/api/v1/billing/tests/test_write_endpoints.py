@@ -191,6 +191,54 @@ def test_verify_is_idempotent(
     assert Payment.objects.filter(provider_reference=reference).count() == 1
 
 
+def test_verify_transitions_payment_to_success_with_paid_at(
+    client_owner: APIClient, org: Organization, plan: Plan, gateway: FakePaymentGateway
+) -> None:
+    checkout = _checkout(client_owner, org, "pro-m")
+    reference = checkout.json()["reference"]
+
+    _verify(client_owner, org, reference)
+
+    payment = Payment.objects.get(provider_reference=reference)
+    assert payment.status == Payment.Status.SUCCESS
+    assert payment.paid_at is not None
+
+
+def test_verify_twice_keeps_payment_success_and_paid_at_stable(
+    client_owner: APIClient, org: Organization, plan: Plan, gateway: FakePaymentGateway
+) -> None:
+    checkout = _checkout(client_owner, org, "pro-m")
+    reference = checkout.json()["reference"]
+
+    _verify(client_owner, org, reference)
+    first_payment = Payment.objects.get(provider_reference=reference)
+
+    _verify(client_owner, org, reference)
+    second_payment = Payment.objects.get(provider_reference=reference)
+
+    assert Payment.objects.filter(provider_reference=reference).count() == 1
+    assert second_payment.status == Payment.Status.SUCCESS
+    assert second_payment.paid_at == first_payment.paid_at
+
+
+def test_verify_failed_charge_marks_payment_failed_and_leaves_subscription_incomplete(
+    client_owner: APIClient, org: Organization, plan: Plan
+) -> None:
+    failing_gateway = FakePaymentGateway(succeed=False)
+    with mock.patch("api.v1.billing.views.get_payment_gateway", return_value=failing_gateway):
+        checkout = _checkout(client_owner, org, "pro-m")
+        reference = checkout.json()["reference"]
+
+        resp = _verify(client_owner, org, reference)
+
+    assert resp.status_code == 200
+    payment = Payment.objects.get(provider_reference=reference)
+    assert payment.status == Payment.Status.FAILED
+    assert payment.failure_reason == "declined"
+    sub = Subscription.objects.get(organization=org)
+    assert sub.status == Subscription.Status.INCOMPLETE
+
+
 def test_verify_unknown_reference_is_404(
     client_owner: APIClient, org: Organization, gateway: FakePaymentGateway
 ) -> None:
@@ -241,6 +289,32 @@ def test_change_plan_charges_the_saved_authorization(
     assert len(charge_calls) == 1
     assert charge_calls[0].kwargs["amount"] > 0
     assert Payment.objects.filter(organization=org, purpose=Payment.Purpose.PLAN_CHANGE).exists()
+
+
+def test_change_plan_declined_charge_does_not_apply_the_upgrade(
+    client_owner: APIClient,
+    org: Organization,
+    plan: Plan,
+    premium_plan: Plan,
+    gateway: FakePaymentGateway,
+) -> None:
+    _subscribe_and_activate(client_owner, org, "pro-m", gateway)
+
+    with mock.patch(
+        "api.v1.billing.views.get_payment_gateway",
+        return_value=FakePaymentGateway(succeed=False),
+    ):
+        resp = client_owner.post(
+            f"/api/v1/orgs/{org.slug}/billing/change/", {"plan_slug": "premium-m"}, format="json"
+        )
+
+    assert resp.status_code == 402
+    assert resp.json()["error"]["code"] == "charge_failed"
+    sub = Subscription.objects.get(organization=org)
+    assert sub.plan_id == plan.pk, "the org must remain on its original plan"
+    assert not Payment.objects.filter(
+        organization=org, purpose=Payment.Purpose.PLAN_CHANGE, status=Payment.Status.SUCCESS
+    ).exists()
 
 
 def test_change_plan_same_plan_is_conflict(

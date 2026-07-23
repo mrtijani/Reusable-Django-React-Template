@@ -41,3 +41,9 @@ class NoPaymentMethodError(CodedAPIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = "No saved payment method is available to charge."
     default_code = "no_payment_method"
+
+
+class ChargeFailedError(CodedAPIException):
+    status_code = status.HTTP_402_PAYMENT_REQUIRED
+    default_detail = "The charge for this plan change was declined."
+    default_code = "charge_failed"

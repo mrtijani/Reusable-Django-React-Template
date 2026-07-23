@@ -247,6 +247,32 @@ def proration_amount(
     return int(charge)
 
 
+def plan_change_preview(
+    *, subscription: Subscription, new_plan: Plan, now: dt.datetime
+) -> tuple[bool, int]:
+    """Preview a plan change without mutating the subscription.
+
+    Returns (is_upgrade, immediate_charge): the same upgrade/downgrade
+    decision and proration_amount change_plan uses, computed read-only so the
+    delivery layer can charge BEFORE applying the switch — an upgrade must
+    only take effect once the charge is confirmed to have succeeded.
+    """
+    if new_plan.id == subscription.plan_id:
+        raise errors.SamePlan()
+    if new_plan.amount > subscription.plan.amount:
+        assert subscription.current_period_start is not None
+        assert subscription.current_period_end is not None
+        charge = proration_amount(
+            old_plan=subscription.plan,
+            new_plan=new_plan,
+            period_start=subscription.current_period_start,
+            period_end=subscription.current_period_end,
+            now=now,
+        )
+        return True, charge
+    return False, 0
+
+
 @transaction.atomic
 def change_plan(
     *, subscription: Subscription, new_plan: Plan, now: dt.datetime

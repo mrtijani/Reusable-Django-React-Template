@@ -80,6 +80,118 @@ def test_record_payment_race_falls_back_to_existing_row(org: Organization) -> No
     assert Payment.objects.filter(provider_reference="ref_race").count() == 1
 
 
+def test_finalize_payment_transitions_pending_to_success(org: Organization) -> None:
+    Payment.objects.create(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_fin",
+        status=Payment.Status.PENDING,
+        created_at=T0,
+    )
+
+    result = services.finalize_payment(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_fin",
+        status=Payment.Status.SUCCESS,
+        now=T0,
+    )
+
+    assert result.status == Payment.Status.SUCCESS
+    assert result.paid_at == T0
+
+
+def test_finalize_payment_second_call_is_a_no_op(org: Organization) -> None:
+    Payment.objects.create(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_fin2",
+        status=Payment.Status.PENDING,
+        created_at=T0,
+    )
+
+    first = services.finalize_payment(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_fin2",
+        status=Payment.Status.SUCCESS,
+        now=T0,
+    )
+    later = T0 + dt.timedelta(hours=1)
+    second = services.finalize_payment(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_fin2",
+        status=Payment.Status.SUCCESS,
+        now=later,
+    )
+
+    assert second.status == Payment.Status.SUCCESS
+    assert second.paid_at == first.paid_at == T0
+    assert Payment.objects.filter(provider_reference="ref_fin2").count() == 1
+
+
+def test_finalize_payment_failed_sets_failure_reason_no_paid_at(org: Organization) -> None:
+    Payment.objects.create(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_fin3",
+        status=Payment.Status.PENDING,
+        created_at=T0,
+    )
+
+    result = services.finalize_payment(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_fin3",
+        status=Payment.Status.FAILED,
+        failure_reason="declined",
+        now=T0,
+    )
+
+    assert result.status == Payment.Status.FAILED
+    assert result.paid_at is None
+    assert result.failure_reason == "declined"
+
+
+def test_finalize_payment_creates_when_absent(org: Organization) -> None:
+    result = services.finalize_payment(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_fin4",
+        status=Payment.Status.SUCCESS,
+        now=T0,
+    )
+
+    assert result.status == Payment.Status.SUCCESS
+    assert result.paid_at == T0
+    assert Payment.objects.filter(provider_reference="ref_fin4").count() == 1
+
+
 def test_save_authorization(org: Organization) -> None:
     gateway = FakePaymentGateway()
     first_result = gateway._result("ref_y", 500000)
