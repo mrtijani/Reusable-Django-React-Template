@@ -19,7 +19,7 @@ from domains.billing.models import Plan, Subscription
 from domains.organizations import services as org_services
 from domains.organizations.models import Organization
 from domains.organizations.services import OWNER
-from domains.payments.models import Payment, PaymentMethod
+from domains.payments.models import Invoice, Payment, PaymentMethod
 from domains.payments.tests.conftest import FakePaymentGateway
 
 pytestmark = pytest.mark.django_db
@@ -85,13 +85,15 @@ def test_renew_charges_and_extends_on_success(
 def test_renew_is_idempotent_for_the_same_due_period(
     org: Organization, owner: User, settings: SettingsWrapper
 ) -> None:
-    """Re-running the task for a subscription still due for the SAME period must
-    not create a second Payment row for that period — the reference is
-    deterministic, not random."""
+    """Actually re-running renew_due_subscriptions() twice for a subscription that
+    stays selectable as due across both runs (renew_success is stubbed to a
+    no-op so current_period_end never advances) must not double-charge: one
+    Payment row for the deterministic reference, and the gateway records only
+    one charge attempt for it."""
     settings.BILLING_GRACE_DAYS = 3
     _ensure_owner_membership(org, owner)
     plan = _plan()
-    Subscription.objects.create(
+    sub = Subscription.objects.create(
         organization=org,
         plan=plan,
         status=Subscription.Status.ACTIVE,
@@ -103,19 +105,27 @@ def test_renew_is_idempotent_for_the_same_due_period(
     )
 
     gateway = FakePaymentGateway(succeed=True)
-    with mock.patch("tasks.billing.get_payment_gateway", return_value=gateway):
-        from tasks.billing import _renewal_reference, renew_due_subscriptions
+    from tasks.billing import _renewal_reference, renew_due_subscriptions
 
-        sub = Subscription.objects.get(organization=org)
-        first_reference = _renewal_reference(subscription=sub, period_end=PAST)
+    reference = _renewal_reference(subscription=sub, period_end=PAST)
+
+    with (
+        mock.patch("tasks.billing.get_payment_gateway", return_value=gateway),
+        mock.patch("tasks.billing.billing_services.renew_success"),
+    ):
         renew_due_subscriptions()
-        # Simulate a re-run against the same stale (pre-refresh) period_end,
-        # e.g. an overlapping schedule firing twice before the first run's
-        # write is visible to it.
-        second_reference = _renewal_reference(subscription=sub, period_end=PAST)
+        # Same due period is still selectable (renew_success is a no-op, so
+        # current_period_end never advanced past `now`) - a genuine second
+        # run, not a comparison of a pure function to itself.
+        renew_due_subscriptions()
 
-    assert first_reference == second_reference
-    assert Payment.objects.filter(provider_reference=first_reference).count() == 1
+    assert Payment.objects.filter(provider_reference=reference).count() == 1
+    charge_calls_for_reference = [
+        call
+        for call in gateway.calls
+        if call.name == "charge" and call.kwargs["reference"] == reference
+    ]
+    assert len(charge_calls_for_reference) == 1
 
 
 def test_renew_does_not_charge_a_subscription_scheduled_to_cancel(
@@ -454,3 +464,81 @@ def test_reconcile_ignores_recently_created_pending_payments(
 
     payment.refresh_from_db()
     assert payment.status == Payment.Status.PENDING
+
+
+def test_reconcile_activates_an_incomplete_subscription_from_a_verified_initial_payment(
+    org: Organization, owner: User
+) -> None:
+    """Reconcile exists for the case where BOTH the webhook and the verify
+    redirect were missed - so a stale PENDING INITIAL payment that the
+    gateway now verifies as SUCCESS must run the same activation flow the
+    webhook's charge.success handler does, not just flip the payment."""
+    _ensure_owner_membership(org, owner)
+    plan = _plan()
+    sub = Subscription.objects.create(
+        organization=org,
+        plan=plan,
+        status=Subscription.Status.INCOMPLETE,
+    )
+    payment = Payment.objects.create(
+        organization=org,
+        subscription=sub,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="chk_missed_both",
+        status=Payment.Status.PENDING,
+        created_at=PAST,
+    )
+
+    with mock.patch(
+        "tasks.billing.get_payment_gateway", return_value=FakePaymentGateway(succeed=True)
+    ):
+        from tasks.billing import reconcile_pending_payments
+
+        reconcile_pending_payments()
+
+    sub.refresh_from_db()
+    payment.refresh_from_db()
+    assert sub.status == Subscription.Status.ACTIVE
+    assert payment.status == Payment.Status.SUCCESS
+    assert PaymentMethod.objects.filter(organization=org, is_default=True).exists()
+    assert Invoice.objects.filter(subscription=sub, payment=payment).count() == 1
+
+
+def test_reconcile_activation_is_idempotent_on_a_second_run(org: Organization, owner: User) -> None:
+    """A second reconcile pass over the same (now-terminal) payment must not
+    re-activate the subscription or duplicate the invoice/PaymentMethod."""
+    _ensure_owner_membership(org, owner)
+    plan = _plan()
+    sub = Subscription.objects.create(
+        organization=org,
+        plan=plan,
+        status=Subscription.Status.INCOMPLETE,
+    )
+    Payment.objects.create(
+        organization=org,
+        subscription=sub,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="chk_missed_both_2",
+        status=Payment.Status.PENDING,
+        created_at=PAST,
+    )
+
+    with mock.patch(
+        "tasks.billing.get_payment_gateway", return_value=FakePaymentGateway(succeed=True)
+    ):
+        from tasks.billing import reconcile_pending_payments
+
+        reconcile_pending_payments()
+        # Second pass: the payment is no longer PENDING, so it is no longer
+        # selected by the stale-PENDING queryset at all - re-running the task
+        # must be a pure no-op for it.
+        reconcile_pending_payments()
+
+    sub.refresh_from_db()
+    assert sub.status == Subscription.Status.ACTIVE
+    assert Payment.objects.filter(subscription=sub).count() == 1
+    assert Invoice.objects.filter(subscription=sub).count() == 1

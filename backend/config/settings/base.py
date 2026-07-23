@@ -126,6 +126,10 @@ PAYSTACK_PUBLIC_KEY = env("PAYSTACK_PUBLIC_KEY", default="")
 PAYSTACK_BASE_URL = env("PAYSTACK_BASE_URL", default="https://api.paystack.co")
 BILLING_CURRENCY = env("BILLING_CURRENCY", default="NGN")
 BILLING_GRACE_DAYS = env.int("BILLING_GRACE_DAYS", default=3)
+# Payments left PENDING longer than this are stale enough that the reconcile
+# task re-checks them against the gateway directly: the checkout redirect or
+# webhook that would normally settle them may simply never have arrived.
+RECONCILE_PENDING_AFTER_MINUTES = env.int("RECONCILE_PENDING_AFTER_MINUTES", default=30)
 # Paystack has no zero-charge card tokenization. Trials obtain a reusable
 # authorization by charging this amount (minor units) at checkout; the first
 # full charge happens at trial end. Documented simplification — a product may

@@ -50,11 +50,6 @@ from integrations.paystack import get_payment_gateway
 
 logger = logging.getLogger(__name__)
 
-# Payments left PENDING longer than this are stale enough to be worth an
-# out-of-band re-check against the gateway: the checkout redirect or webhook
-# that would normally settle them may simply never have arrived.
-RECONCILE_PENDING_AFTER_MINUTES = 30
-
 
 def _org_owner_email(organization) -> str:  # type: ignore[no-untyped-def]
     """Best-effort recipient for a billing notification.
@@ -92,6 +87,23 @@ def _trial_reference(*, subscription: Subscription, trial_end: dt.datetime) -> s
     """Deterministic reference for the trial-conversion charge, same reasoning as above."""
     epoch = int(trial_end.timestamp())
     return f"trial_{subscription.pk}_{epoch}"
+
+
+def _already_attempted(*, reference: str) -> bool:
+    """True once a non-PENDING Payment already exists for this deterministic reference.
+
+    renew_due_subscriptions/end_trials never create a PENDING row themselves
+    (charge_authorization is synchronous - the outcome is known immediately),
+    so any row for the reference is already terminal (SUCCESS/FAILED) and the
+    gateway was already charged for it. A re-run selecting the same due
+    subscription (retry, overlapping beat schedule, a second worker) must not
+    charge it again.
+    """
+    return (
+        Payment.objects.filter(provider_reference=reference)
+        .exclude(status=Payment.Status.PENDING)
+        .exists()
+    )
 
 
 @shared_task(
@@ -133,6 +145,13 @@ def _renew_one(*, subscription: Subscription, now: dt.datetime, gateway) -> None
         return
 
     reference = _renewal_reference(subscription=subscription, period_end=period_end)
+    if _already_attempted(reference=reference):
+        # A prior run (retry, an overlapping beat schedule, a second worker)
+        # already resolved this exact due period - the reference is
+        # deterministic specifically so a re-run can detect that and skip,
+        # rather than charging the gateway a second time for it.
+        return
+
     method = payments_services.default_payment_method(organization=organization)
     amount = subscription.plan.amount
     currency = subscription.plan.currency
@@ -246,6 +265,9 @@ def _end_trial_one(*, subscription: Subscription, now: dt.datetime, gateway) -> 
     organization = subscription.organization
     trial_end = subscription.trial_end or now
     reference = _trial_reference(subscription=subscription, trial_end=trial_end)
+    if _already_attempted(reference=reference):
+        return
+
     amount = subscription.plan.amount
     currency = subscription.plan.currency
 
@@ -340,7 +362,7 @@ def reconcile_pending_payments(self) -> None:  # type: ignore[no-untyped-def]
     """Re-verify PENDING payments old enough that their settling callback may
     never have arrived (a closed checkout tab, a dropped webhook)."""
     now = timezone.now()
-    cutoff = now - dt.timedelta(minutes=RECONCILE_PENDING_AFTER_MINUTES)
+    cutoff = now - dt.timedelta(minutes=settings.RECONCILE_PENDING_AFTER_MINUTES)
     gateway = get_payment_gateway()
 
     stale = Payment.objects.filter(status=Payment.Status.PENDING, created_at__lte=cutoff)
@@ -352,16 +374,76 @@ def reconcile_pending_payments(self) -> None:  # type: ignore[no-untyped-def]
 
 
 def _reconcile_one(*, payment: Payment, now: dt.datetime, gateway) -> None:  # type: ignore[no-untyped-def]
+    """Settle one stale PENDING payment against the gateway's own record of it.
+
+    Reconcile exists precisely for the case where BOTH the webhook and the
+    synchronous verify callback were missed, so for an INITIAL-purpose
+    payment that verifies SUCCESS this must complete the SAME activation
+    flow webhook.py::_handle_charge_success runs — save the authorization,
+    finalize the payment, and (guarded by the INCOMPLETE check, exactly like
+    the webhook) activate the subscription and create its invoice. That
+    guard is what makes a second reconcile run of the same payment a no-op:
+    once the subscription is no longer INCOMPLETE, activate/create_invoice
+    are simply skipped, and finalize_payment itself is idempotent once the
+    Payment row is terminal.
+
+    RENEWAL / PLAN_CHANGE purpose payments have no activation step to redo —
+    the subscription is already active — so they keep the prior behavior of
+    a bare finalize_payment.
+    """
     result = gateway.verify_transaction(reference=payment.provider_reference)
-    status = Payment.Status.SUCCESS if result.success else Payment.Status.FAILED
-    payments_services.finalize_payment(
-        organization=payment.organization,
-        subscription=payment.subscription,
+
+    if not result.success:
+        payments_services.finalize_payment(
+            organization=payment.organization,
+            subscription=payment.subscription,
+            amount=payment.amount,
+            currency=payment.currency,
+            purpose=payment.purpose,
+            provider_reference=payment.provider_reference,
+            status=Payment.Status.FAILED,
+            failure_reason=result.failure_reason,
+            now=now,
+        )
+        return
+
+    organization = payment.organization
+    subscription = payment.subscription
+
+    if payment.purpose != Payment.Purpose.INITIAL or subscription is None:
+        payments_services.finalize_payment(
+            organization=organization,
+            subscription=subscription,
+            amount=payment.amount,
+            currency=payment.currency,
+            purpose=payment.purpose,
+            provider_reference=payment.provider_reference,
+            status=Payment.Status.SUCCESS,
+            now=now,
+        )
+        return
+
+    payments_services.save_authorization(organization=organization, result=result, now=now)
+
+    finalized = payments_services.finalize_payment(
+        organization=organization,
+        subscription=subscription,
         amount=payment.amount,
         currency=payment.currency,
         purpose=payment.purpose,
         provider_reference=payment.provider_reference,
-        status=status,
-        failure_reason=result.failure_reason,
+        status=Payment.Status.SUCCESS,
         now=now,
     )
+
+    if subscription.status == Subscription.Status.INCOMPLETE:
+        subscription = billing_services.activate_from_charge(subscription=subscription, now=now)
+        payments_services.create_invoice(
+            organization=organization,
+            subscription=subscription,
+            payment=finalized,
+            period_start=subscription.current_period_start,
+            period_end=subscription.current_period_end,
+            line_items=[{"description": subscription.plan.name, "amount": finalized.amount}],
+            now=now,
+        )
