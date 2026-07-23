@@ -37,6 +37,7 @@ export class ApiError extends Error {
 // request from re-attempting it, which is what would otherwise turn one expired
 // session into an unbounded stream of refresh calls.
 let refreshInFlight: Promise<boolean> | null = null
+let csrfInFlight: Promise<void> | null = null
 let sessionEnded = false
 
 const authLostListeners = new Set<() => void>()
@@ -85,7 +86,25 @@ async function ensureCsrfCookie(): Promise<string | null> {
   const existing = readCookie('csrftoken')
   if (existing !== null) return existing
 
-  await fetch(`${API_BASE_URL}${CSRF_PATH}`, { method: 'GET', credentials: 'include' })
+  // Coalesce concurrent bootstraps into ONE GET /csrf/, for the same reason
+  // refreshSession coalesces refreshes. Django mints a FRESH CSRF secret on
+  // every /csrf/ call made without an existing cookie, so two parallel
+  // bootstraps set two different csrftoken cookies from two different secrets;
+  // whichever response lands last wins the cookie jar, and a request that had
+  // already read the other token is then rejected with "CSRF token from the
+  // 'X-Csrftoken' HTTP header incorrect". Sharing one in-flight bootstrap means
+  // N concurrent unsafe requests on a cold browser all see one secret.
+  if (csrfInFlight === null) {
+    const attempt = fetch(`${API_BASE_URL}${CSRF_PATH}`, { method: 'GET', credentials: 'include' }).then(
+      () => undefined,
+      () => undefined,
+    )
+    csrfInFlight = attempt
+    void attempt.finally(() => {
+      csrfInFlight = null
+    })
+  }
+  await csrfInFlight
   return readCookie('csrftoken')
 }
 

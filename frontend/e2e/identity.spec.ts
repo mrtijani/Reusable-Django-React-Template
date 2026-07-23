@@ -1,0 +1,130 @@
+import { execFileSync } from 'node:child_process'
+
+import { expect, test } from '@playwright/test'
+
+/**
+ * The full identity flow against the real running stack
+ * (browser -> Vite -> Django -> Postgres / Redis / Celery).
+ *
+ * Email in development uses the console adapter (Task 5), so the verification
+ * link is only in the backend's log. Rather than scraping logs, this test asks
+ * the backend to issue a fresh token via a DEBUG-only management command.
+ * Tokens are stored hashed, so recovering the emailed one is impossible by
+ * design — issuing a new one is the correct workaround, not a shortcut. The
+ * token is still consumed through the real POST /api/v1/auth/verify-email/
+ * endpoint, so verification is genuine, not stubbed.
+ */
+function issueVerificationToken(email: string): string {
+  const output = execFileSync(
+    'docker',
+    ['compose', 'exec', '-T', 'backend', 'python', 'manage.py', 'issue_verification_token', email],
+    { cwd: '..', encoding: 'utf-8' },
+  )
+  return output.trim()
+}
+
+function uniqueEmail(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 10_000)}@example.test`
+}
+
+const PASSWORD = 'e2e-password-12345'
+
+test('register, verify, sign in, invite a member, and sign out', async ({ page }) => {
+  const owner = uniqueEmail('owner')
+  const invitee = uniqueEmail('invitee')
+
+  // --- register -------------------------------------------------------------
+  // The registration form intentionally does NOT ask for an organization name
+  // (Task 18): the org is auto-created and named after the address, so there is
+  // no "Organization name" field to fill here.
+  await page.goto('/register')
+  await page.getByLabel('Email').fill(owner)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+
+  // Register the invitee too, so an account exists for that address. Inviting an
+  // address that already has an account creates a visible INVITED membership in
+  // the inviting org's member list; inviting an unknown address creates only an
+  // Invitation row, which the member list (memberships only) does not render.
+  // Registration does not log the invitee in, so the owner flow below is
+  // unaffected.
+  await page.goto('/register')
+  await page.getByLabel('Email').fill(invitee)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+
+  // --- an unverified account cannot sign in ---------------------------------
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(owner)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Resend the verification email' })).toBeVisible()
+
+  // --- verify ---------------------------------------------------------------
+  const token = issueVerificationToken(owner)
+  await page.goto(`/verify?token=${encodeURIComponent(token)}`)
+  await expect(page.getByTestId('verify-result')).toContainText('confirmed')
+
+  // --- a single-use token cannot be replayed --------------------------------
+  await page.goto(`/verify?token=${encodeURIComponent(token)}`)
+  await expect(page.getByTestId('verify-result')).not.toContainText('confirmed')
+
+  // --- sign in and reach the protected page ---------------------------------
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(owner)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+
+  // The signed-in identity comes from GET /api/v1/auth/me/ — it can only carry
+  // this address if Django read the account it just activated out of Postgres.
+  await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible()
+  await expect(page.getByTestId('signed-in-as')).toContainText(owner)
+
+  // Through-the-stack proof (restores what Phase 1's smoke test covered before
+  // `/` was auth-gated in Task 18): the home page renders the live health report
+  // the backend assembles from Postgres, Redis, AND Celery. "Healthy" here can
+  // only be true if every one of those answered — static markup cannot fake it.
+  await expect(page.getByTestId('overall-status')).toHaveText('Healthy')
+
+  // The session cookies must be unreadable by JavaScript, or the whole
+  // httpOnly-cookie decision in the spec bought nothing.
+  const cookies = await page.context().cookies()
+  const access = cookies.find((cookie) => cookie.name === 'access')
+  expect(access?.httpOnly).toBe(true)
+  expect(await page.evaluate(() => document.cookie)).not.toContain('access=')
+
+  // --- registration made the registrant an Owner ----------------------------
+  await page.getByRole('link', { name: 'Organizations' }).click()
+  await expect(page.getByRole('heading', { name: 'Organizations' })).toBeVisible()
+  // The org was named after the address (…'s organization) and the registrant
+  // holds the Owner role on it — both come straight from the backend's memberships.
+  await expect(page.getByRole('listitem').filter({ hasText: "'s organization" })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Owner' })).toBeVisible()
+
+  // --- invite a member ------------------------------------------------------
+  await page.getByRole('link', { name: 'Members' }).first().click()
+  await expect(page.getByRole('heading', { name: /^Members of / })).toBeVisible()
+
+  await page.getByLabel('Invite by email').fill(invitee)
+  await page.getByRole('button', { name: 'Send invitation' }).click()
+
+  // The invited account appears in the member list with an "invited" status —
+  // this list is served by GET /api/v1/orgs/<slug>/members/, so its presence
+  // proves the invitation was written and read back through the real backend.
+  const invitedRow = page.getByRole('listitem').filter({ hasText: invitee })
+  await expect(invitedRow).toBeVisible()
+  await expect(invitedRow).toContainText('invited')
+
+  // --- sign out -------------------------------------------------------------
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+
+  // The protected route must not be reachable after logout.
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+})

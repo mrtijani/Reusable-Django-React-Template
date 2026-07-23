@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { ApiError, api } from '../../api/client'
@@ -17,24 +17,30 @@ export function VerifyEmailPage() {
     token === null ? 'This link is missing its verification token.' : null,
   )
 
+  // A verification token is single-use. React re-runs this effect under
+  // StrictMode, and would again on any remount (fast refresh, route revisit).
+  // Posting the same token twice consumes it on the first call and then fails
+  // the second with "already used", flipping a genuine success to a displayed
+  // failure. This ref guards each token to at most one submission per mount, so
+  // there is no `cancelled` flag: dropping the first (still valid) response to
+  // let a re-run retry would just re-consume the token. A real page reload is a
+  // fresh mount with a fresh ref, so the single-use replay path is unaffected.
+  const submittedToken = useRef<string | null>(null)
+
   useEffect(() => {
     if (token === null) return
+    if (submittedToken.current === token) return
+    submittedToken.current = token
 
-    let cancelled = false
     api
       .post('/api/v1/auth/verify-email/', { token })
       .then(() => {
-        if (cancelled) return
         setState('verified')
       })
       .catch((caught: unknown) => {
-        if (cancelled) return
         setState('failed')
         setError(caught instanceof ApiError ? caught.message : 'Could not reach the server. Try again.')
       })
-    return () => {
-      cancelled = true
-    }
   }, [token])
 
   return (
