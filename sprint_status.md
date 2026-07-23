@@ -15,9 +15,9 @@ record. Phase 2 adds authentication, organizations, and RBAC on top of that skel
 Part A (Tasks 1-9, backend identity core) is complete. Tasks 10-14 (organizations
 models, the permission catalogue, organization creation with the last-owner rule,
 invitations/role CRUD, and the org-scoped HTTP surface with `HasOrgPermission`) are
-complete. Next: Task 15 — registration creates an organization, and pending
-invitations convert on registration, per `.superpowers/sdd/task-15-brief.md`.
-Task 15a then extends `/api/v1/auth/me/` with organization context.
+complete. Task 15 (registration creates an organization, and pending invitations
+convert on registration) is complete. Next: Task 15a — extend `/api/v1/auth/me/`
+with organization context, per `.superpowers/sdd/task-15-brief.md`.
 
 ## Completed
 
@@ -300,6 +300,45 @@ Task 15a then extends `/api/v1/auth/me/` with organization context.
   `GET /api/v1/health/`, confirming the default-deny change did not touch that endpoint's
   explicit `AllowAny`.
 
+- Task 15: Registration now places the registrant in an organization. The
+  orchestration lives at the delivery layer, `api/v1/auth/registration.py`
+  (`register_with_organization`), not in either domain: `domains/accounts` must
+  never import `domains/organizations`, since "a new registrant gets an
+  organization" is a product policy, not an identity rule, and
+  `domains/organizations` already imports `domains/accounts` (for `hash_token`),
+  so the reverse import would be a genuine cycle. `domains/organizations/services.py`
+  gained three functions: `default_organization_name(email)` (`"ada's
+  organization"`, editable later — asking for a name at registration is a
+  conversion tax before the user knows the product), `pending_invitations(email,
+  now)`, and `convert_pending_invitations(user, now)`, which converts every live
+  invitation for the registering address into an `ACTIVE` `Membership` without
+  requiring the emailed token — registering with the invited address already
+  proves control of it, and the verification email that follows proves it again
+  before the account is usable. `register_with_organization` converts pending
+  invitations first and creates a new organization only if there were none, so an
+  invited registrant never gets a stray organization of their own. The whole
+  orchestration is one `transaction.atomic()` block: a user who exists without any
+  organization cannot reach a single org-scoped endpoint, so a half-applied
+  registration is worse than a failed one. Proven by deliberately removing the
+  `@transaction.atomic` decorator and re-running the rollback test: the user row
+  survived a forced organization-creation failure (`AssertionError: assert not
+  True` on `User.objects.filter(email=...).exists()`), confirming the wrapper is
+  load-bearing rather than decorative; restored afterward.
+  Deviation from the brief, matching the Task 12/13 precedent: `domains/accounts.tests.conftest`
+  fixtures/imports use `domains.accounts.models.User` rather than
+  `django.contrib.auth.base_user.AbstractBaseUser` for typing, since django-stubs
+  resolves `Membership.user` to the concrete `User` regardless of annotation.
+  The API test file's `T0` is derived from `dt.datetime.now(dt.UTC)` rather than a
+  fixed historical instant, because the registration endpoint under test stamps
+  the resulting membership with the real `timezone.now()` — a fixed `T0` far in the
+  past would make the invitation appear expired by the time the HTTP call runs.
+  No behavioural change in either case. Also added one test beyond the brief:
+  `test_a_failure_creating_the_organization_rolls_back_the_new_user`, which
+  monkeypatches `create_organization` to raise and asserts no user row survives —
+  the brief's own test list did not include an atomicity proof. Backend suite is
+  now 276 tests (262 plus 14 — 7 conversion, 7 registration including the
+  atomicity test). See `.superpowers/sdd/task-15-report.md`.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -361,7 +400,10 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 262 tests (249 plus 13 added fixing Task 14's review findings — 4 for
+backend suite is at 276 tests (262 plus 14 added in Task 15 — 7 conversion tests in
+`domains/organizations/tests/test_conversion.py`, 7 registration tests in
+`api/v1/tests/test_registration_creates_org.py` including the deliberate-break
+atomicity proof). The 262 figure was 249 plus 13 added fixing Task 14's review findings — 4 for
 `is_active_member`, 6 parametrised CSRF assertions over the unsafe org-scoped endpoints, 1
 for `ENDPOINTS` matrix completeness, 2 for the default-deny permission posture). The 249
 figure was 185 plus 64 added in Task 14 — 38 covering the
