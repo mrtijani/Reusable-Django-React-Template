@@ -39,11 +39,18 @@ def record_payment(
     """Create a Payment row, or return the existing one for this reference.
 
     Locks the matching row (if any) with SELECT ... FOR UPDATE before
-    deciding whether to insert, so two concurrent callers racing to record
-    the same provider reference — a webhook and a synchronous verify call,
-    say — cannot both observe "not yet recorded" and both insert. The second
-    caller waits for the first to commit, then sees the row and returns it
-    unchanged, mirroring the row-locking idiom in accounts/tokens.py::consume.
+    deciding whether to insert, so a caller that observes an existing row
+    waits for the writer of that row to commit and returns it unchanged,
+    mirroring the row-locking idiom in accounts/tokens.py::consume.
+
+    SELECT ... FOR UPDATE locks nothing when zero rows match, so two
+    concurrent *first-time* callers for the same provider_reference — the
+    webhook and a synchronous verify call, say — can both observe "not yet
+    recorded" and both attempt to insert. The insert therefore happens in a
+    nested atomic block and the second writer's IntegrityError (from the
+    unique constraint on provider_reference) is caught and turned into a
+    re-fetch of the row the first writer created, mirroring
+    record_webhook_event's dedup handling below.
     """
     existing = (
         Payment.objects.select_for_update().filter(provider_reference=provider_reference).first()
@@ -52,18 +59,22 @@ def record_payment(
         return existing
 
     paid_at = now if status == Payment.Status.SUCCESS else None
-    return Payment.objects.create(
-        organization=organization,
-        subscription=subscription,
-        amount=amount,
-        currency=currency,
-        purpose=purpose,
-        provider_reference=provider_reference,
-        status=status,
-        failure_reason=failure_reason,
-        created_at=now,
-        paid_at=paid_at,
-    )
+    try:
+        with transaction.atomic():
+            return Payment.objects.create(
+                organization=organization,
+                subscription=subscription,
+                amount=amount,
+                currency=currency,
+                purpose=purpose,
+                provider_reference=provider_reference,
+                status=status,
+                failure_reason=failure_reason,
+                created_at=now,
+                paid_at=paid_at,
+            )
+    except IntegrityError:
+        return Payment.objects.get(provider_reference=provider_reference)
 
 
 @transaction.atomic
