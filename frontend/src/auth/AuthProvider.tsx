@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react'
 
 import { api, onAuthLost, resetAuthState } from '../api/client'
-import type { CurrentUser, MeResponse, Membership, OrganizationSummary } from './types'
+import type { CurrentUser, MeResponse, Membership, OrganizationSummary, RegisterInput } from './types'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
 
@@ -16,7 +16,7 @@ export interface AuthValue {
   permissions: string[]
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
-  register: (email: string, password: string) => Promise<void>
+  register: (input: RegisterInput) => Promise<void>
   selectOrganization: (slug: string) => Promise<void>
   reload: () => Promise<void>
 }
@@ -45,7 +45,14 @@ export function useAuth(): AuthValue {
 
 function toSession(me: MeResponse): Session {
   return {
-    user: { id: me.id, email: me.email, is_verified: me.is_verified, date_joined: me.date_joined },
+    user: {
+      id: me.id,
+      email: me.email,
+      first_name: me.first_name,
+      last_name: me.last_name,
+      is_verified: me.is_verified,
+      date_joined: me.date_joined,
+    },
     memberships: me.memberships,
     activeOrganization: me.active_organization,
     permissions: me.permissions,
@@ -152,13 +159,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const register = useCallback(async (email: string, password: string) => {
+  const register = useCallback(async (input: RegisterInput) => {
     resetAuthState()
-    // The backend's RegisterSerializer accepts only email and password — the
-    // organization is created automatically, named from the email address
-    // (domains/organizations/services.py::default_organization_name), and is
-    // renamed later from organization settings, not chosen at signup.
-    await api.post('/api/v1/auth/register/', { email, password })
+    // The backend's RegisterSerializer requires first/last name and an
+    // organization name — the caller names their own organization and becomes
+    // its Owner (api/v1/auth/registration.py).
+    await api.post('/api/v1/auth/register/', {
+      email: input.email,
+      password: input.password,
+      first_name: input.firstName,
+      last_name: input.lastName,
+      organization_name: input.organizationName,
+    })
     // Registration does not log you in — the account is inactive until the
     // email address is verified (Task 3).
   }, [])

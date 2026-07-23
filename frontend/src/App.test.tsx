@@ -15,6 +15,8 @@ import type { MeResponse } from './auth/types'
 const ME: MeResponse = {
   id: 1,
   email: 'a@example.com',
+  first_name: 'Ada',
+  last_name: 'Lovelace',
   is_verified: true,
   date_joined: '2026-01-01T12:00:00Z',
   memberships: [],

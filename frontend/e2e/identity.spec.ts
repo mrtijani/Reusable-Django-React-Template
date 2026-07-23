@@ -32,14 +32,20 @@ const PASSWORD = 'e2e-password-12345'
 test('register, verify, sign in, invite a member, and sign out', async ({ page }) => {
   const owner = uniqueEmail('owner')
   const invitee = uniqueEmail('invitee')
+  const organizationName = `Analytical Engines ${Date.now()}`
 
   // --- register -------------------------------------------------------------
-  // The registration form intentionally does NOT ask for an organization name
-  // (Task 18): the org is auto-created and named after the address, so there is
-  // no "Organization name" field to fill here.
+  // The registrant now names their own organization at signup (first name,
+  // last name, and organization name are all required) — the assertion below
+  // (under "registration made the registrant an Owner") checks that this exact,
+  // distinctive name is what shows up in the authenticated UI, proving the
+  // backend used the PROVIDED name rather than deriving one from the address.
   await page.goto('/register')
+  await page.getByLabel('First name').fill('Ada')
+  await page.getByLabel('Last name').fill('Lovelace')
   await page.getByLabel('Email').fill(owner)
   await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByLabel('Organization name').fill(organizationName)
   await page.getByRole('button', { name: 'Create account' }).click()
 
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
@@ -51,8 +57,11 @@ test('register, verify, sign in, invite a member, and sign out', async ({ page }
   // Registration does not log the invitee in, so the owner flow below is
   // unaffected.
   await page.goto('/register')
+  await page.getByLabel('First name').fill('Grace')
+  await page.getByLabel('Last name').fill('Hopper')
   await page.getByLabel('Email').fill(invitee)
   await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByLabel('Organization name').fill(`${organizationName} (invitee)`)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
 
@@ -97,12 +106,13 @@ test('register, verify, sign in, invite a member, and sign out', async ({ page }
   expect(access?.httpOnly).toBe(true)
   expect(await page.evaluate(() => document.cookie)).not.toContain('access=')
 
-  // --- registration made the registrant an Owner ----------------------------
+  // --- registration made the registrant an Owner, using the PROVIDED name ---
   await page.getByRole('link', { name: 'Organizations' }).click()
   await expect(page.getByRole('heading', { name: 'Organizations' })).toBeVisible()
-  // The org was named after the address (…'s organization) and the registrant
-  // holds the Owner role on it — both come straight from the backend's memberships.
-  await expect(page.getByRole('listitem').filter({ hasText: "'s organization" })).toBeVisible()
+  // The org carries the exact name typed at registration — not one derived
+  // from the address — and the registrant holds the Owner role on it. Both
+  // come straight from the backend's memberships.
+  await expect(page.getByRole('listitem').filter({ hasText: organizationName })).toBeVisible()
   await expect(page.getByRole('listitem').filter({ hasText: 'Owner' })).toBeVisible()
 
   // --- invite a member ------------------------------------------------------

@@ -23,6 +23,8 @@ export interface Membership {
 export interface CurrentUser {
   id: number
   email: string
+  first_name: string
+  last_name: string
   is_verified: boolean
   date_joined: string
 }
@@ -30,9 +32,21 @@ export interface CurrentUser {
 export interface MeResponse {
   id: number
   email: string
+  first_name: string
+  last_name: string
   is_verified: boolean
   date_joined: string
   memberships: Membership[]
   active_organization: OrganizationSummary | null
   permissions: string[]
+}
+
+/** The payload RegisterPage collects. AuthProvider.register translates this to
+ * the API's snake_case field names. */
+export interface RegisterInput {
+  email: string
+  password: string
+  firstName: string
+  lastName: string
+  organizationName: string
 }

@@ -12,6 +12,8 @@ import type { MeResponse } from './types'
 const ME: MeResponse = {
   id: 1,
   email: 'a@example.com',
+  first_name: 'Ada',
+  last_name: 'Lovelace',
   is_verified: true,
   date_joined: '2026-01-01T12:00:00Z',
   memberships: [
@@ -139,6 +141,48 @@ describe('AuthProvider', () => {
     })
     expect(get).toHaveBeenCalledWith('/api/v1/auth/me/?organization=globex')
     expect(screen.getByTestId('may-invite')).toHaveTextContent('false')
+  })
+
+  it('posts the register input as snake_case fields', async () => {
+    vi.spyOn(client.api, 'get').mockRejectedValue(new ApiError(401, 'not_authenticated', 'no', undefined))
+    const post = vi.spyOn(client.api, 'post').mockResolvedValue({})
+
+    function RegisterProbe() {
+      const { register } = useAuth()
+      return (
+        <button
+          onClick={() =>
+            void register({
+              email: 'a@example.com',
+              password: 'pw-123456',
+              firstName: 'Ada',
+              lastName: 'Lovelace',
+              organizationName: 'Analytical Engines',
+            })
+          }
+        >
+          register
+        </button>
+      )
+    }
+
+    render(
+      <AuthProvider>
+        <RegisterProbe />
+      </AuthProvider>,
+    )
+
+    screen.getByText('register').click()
+
+    await waitFor(() => {
+      expect(post).toHaveBeenCalledWith('/api/v1/auth/register/', {
+        email: 'a@example.com',
+        password: 'pw-123456',
+        first_name: 'Ada',
+        last_name: 'Lovelace',
+        organization_name: 'Analytical Engines',
+      })
+    })
   })
 
   it('clears the session when onAuthLost fires', async () => {
