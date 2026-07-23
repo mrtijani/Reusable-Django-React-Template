@@ -1,19 +1,19 @@
 name: project-template
 
-x-backend-env: &backend-env
+# Every backend-reading setting flows through env_file: .env below, so a new
+# setting added to .env.example reaches the container with zero Compose edits.
+# The `environment:` block on each service is ONLY for values that must differ
+# from whatever is in .env, or that are service-internal container-network
+# defaults — `environment:` wins over `env_file:` in Compose, which is exactly
+# the override behaviour these entries rely on.
+x-backend-overrides: &backend-overrides
   DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.dev}
-  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
-  DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
-  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS}
-  POSTGRES_DB: ${POSTGRES_DB}
-  POSTGRES_USER: ${POSTGRES_USER}
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-  POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
-  POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-  REDIS_URL: ${REDIS_URL}
-  CELERY_BROKER_URL: ${CELERY_BROKER_URL}
-  CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
-  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+  # Inside the container network Postgres is reached by service name, not by
+  # whatever host/port .env's POSTGRES_HOST/POSTGRES_PORT may say for host-side
+  # tooling (e.g. a host-installed psql). This override guarantees the
+  # container-network value always wins.
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
 
 services:
   postgres:
@@ -53,8 +53,10 @@ services:
   backend:
     build:
       context: ./backend
+    env_file:
+      - .env
     environment:
-      <<: *backend-env
+      <<: *backend-overrides
       # The ONLY service that migrates. See backend/entrypoint.sh.
       RUN_MIGRATIONS: "true"
     volumes:
@@ -99,7 +101,15 @@ services:
   celery-worker:
     build:
       context: ./backend
-    environment: *backend-env
+    env_file:
+      - .env
+    environment:
+      <<: *backend-overrides
+      # Never migrate here. See backend/entrypoint.sh and AGENTS.md — all
+      # three services racing `migrate` on first boot crashed with
+      # MigrationSchemaMissing. This override guarantees it stays off even
+      # if RUN_MIGRATIONS is ever set in .env for the backend's benefit.
+      RUN_MIGRATIONS: "false"
     command: celery -A config worker --loglevel=info
     volumes:
       - ./backend:/app
@@ -121,7 +131,15 @@ services:
   celery-beat:
     build:
       context: ./backend
-    environment: *backend-env
+    env_file:
+      - .env
+    environment:
+      <<: *backend-overrides
+      # Never migrate here. See backend/entrypoint.sh and AGENTS.md — all
+      # three services racing `migrate` on first boot crashed with
+      # MigrationSchemaMissing. This override guarantees it stays off even
+      # if RUN_MIGRATIONS is ever set in .env for the backend's benefit.
+      RUN_MIGRATIONS: "false"
     command: celery -A config beat --loglevel=info
     volumes:
       - ./backend:/app
@@ -143,6 +161,12 @@ services:
       - ./frontend:/app
       # Anonymous volume protects the image's node_modules from the bind mount.
       - /app/node_modules
+      # Same protection for a pnpm store: a host-side `pnpm install` (needed to
+      # run Playwright on the host) can drop a project-local `.pnpm-store/` into
+      # the source tree. Bind-mounted in, Vite's file watcher tries to watch its
+      # thousands of files and the container dies with ENOMEM. Shadow it so the
+      # container never sees the host store. `.pnpm-store/` is also gitignored.
+      - /app/.pnpm-store
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
@@ -165,6 +189,9 @@ services:
     volumes:
       - ./website:/app
       - /app/node_modules
+      # See the frontend service: shadow any host-created pnpm store so the
+      # dev-server file watcher never tries to watch it.
+      - /app/.pnpm-store
     ports:
       - "127.0.0.1:${WEBSITE_PORT:-4321}:4321"
 

@@ -1,58 +1,59 @@
 # Sprint Status
 
-**Active sprint:** None — Phase 1 closed, Phase 2 not yet started
-**Spec:** To be written
+Direction and current priority. Completed-sprint detail lives in `sprint_history.md`;
+per-task detail lives in the git log.
 
-## Objective
+## Roadmap
 
-Phase 1 delivered a walking skeleton: all seven Compose services boot healthy, and a
-single health check flows end to end from the React app through the layered Django
-backend to PostgreSQL, Redis, and Celery. See `sprint_history.md` for the full Phase 1
-record.
+| Phase | Scope | Status |
+|---|---|---|
+| 1 — Foundation | Seven-service Docker skeleton; layered Django; React; Astro; test harness | ✅ Complete |
+| 2 — Identity & Access | Auth, organizations, RBAC, backend-enforced authorization, auth UI | ✅ Complete |
+| **3 — Billing** | **Plans, subscriptions, entitlements, payment records, Paystack, webhooks** | **⬅ Next** |
+| 4 — Communications | In-app notifications, email, preferences, background delivery | Upcoming |
+| 5 — Production readiness | Health, logging, security review, deploy docs, perf, validation | Upcoming |
 
 ## Current priority
 
-Brainstorm and write the spec for Phase 2 — Identity and Access, then write its
-implementation plan. Do not begin implementation before the spec is approved.
+Begin Phase 3 — Billing. Brainstorm and write the spec, then the plan, before implementing.
 
-## Completed
+Two things to carry into Phase 3's planning, learned in Phase 2:
 
-None yet for Phase 2. Phase 1's completed work is recorded in `sprint_history.md`.
-
-## Work in progress
-
-None.
+- **Generate frontend types from the backend OpenAPI schema** (drf-spectacular, already
+  wired), rather than hand-writing them in the plan. Phase 2 hand-wrote frontend contracts
+  that drifted from the backend and were corrected seven times in review.
+- **Reuse the established patterns as defaults**, so they are not re-violated: row-locking
+  for any read-modify-write invariant (`transaction.atomic` + `select_for_update`);
+  CSRF-protected view base classes for cookie-authed unsafe endpoints; the permission
+  predicate resolved only in `domains/access`; the provider-boundary rule (Paystack behind
+  an interface in `integrations/`, never imported by a domain — the import contract now
+  enforces this).
 
 ## Blockers
 
 None.
 
-## Acceptance conditions
+## Phase 2 acceptance — verified from a clean volume
 
-Phase 1's acceptance conditions, re-verified with the stack running from a clean state
-(`docker compose down -v && docker compose up -d --build`) as part of Task 16:
+Re-verified after `docker compose down -v && docker compose up -d --build` (a cold database,
+which is what surfaces migration-ordering and `AUTH_USER_MODEL`-swap failures a warm one hides):
 
-- [x] `cp .env.example .env && docker compose up` brings all seven services healthy —
-  postgres, redis, backend, celery-worker report `healthy`; celery-beat, frontend, website
-  report `running` with no restart loop (celery-beat, frontend, and website have no
-  Compose healthcheck defined, by design — see `sprint_history.md`)
-- [x] `GET /api/v1/health/` returns database, Redis, and Celery status as JSON —
-  `{"healthy":true,"components":{"database":true,"redis":true,"celery":true}}`
-- [x] The React app renders that health data via the configured API base URL —
-  `http://localhost:5173/` returns 200 and the Playwright smoke test asserts the rendered
-  healthy state came from the real backend
-- [x] The Astro site serves a landing page — `http://localhost:4321/` returns 200
-- [x] A demo Celery task runs on the worker; a scheduled task fires from beat — `echo.delay`
-  returned `echo: from-acceptance`; `celery beat heartbeat` observed firing repeatedly in
-  `celery-worker` logs over 60+ seconds
-- [x] `scripts/test.sh` passes, including both architecture-contract tests — ends
-  `All checks passed.`
-- [x] `git log` shows a clean history — no merge conflicts or fixups needed
+- [x] All seven services healthy from empty; the `AUTH_USER_MODEL` swap migrates cleanly
+- [x] register → verify → login → protected page → invite → logout (Playwright, real stack)
+- [x] Registration creates an organization with the registrant as Owner
+- [x] `access`/`refresh` cookies httpOnly; an unsafe request without `X-CSRFToken` → 403
+- [x] Refresh rotates and blacklists the prior token; a replayed refresh → 401
+- [x] Org admin can create a custom role, assign catalogue permissions, and assign it
+- [x] Permission-lacking request → 403; foreign/nonexistent org → 404 (no enumeration)
+- [x] Removing the last active Owner is refused in the domain service
+- [x] Password reset → 204 for both known and unknown addresses
+- [x] Auth endpoints are rate limited
+- [x] React protects routes and renders permission-gated UI
+- [x] The import contract fails the build when a domain imports a vendor SDK
+- [x] Every new env var is documented **and** reaches the service that reads it
+- [x] `scripts/test.sh` passes in full, including the Playwright e2e — `All checks passed.`
 
-## Test status
-
-`scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack, verified
-from a clean `docker compose down -v` state as part of Phase 1 close-out (Task 16).
+## Running the gate
 
 ```bash
 docker compose up -d

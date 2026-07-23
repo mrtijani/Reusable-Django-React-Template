@@ -12,6 +12,34 @@ if [ -z "$(docker compose ps --status=running --services 2>/dev/null | grep -x b
     exit 1
 fi
 
+echo "==> backend: environment delivery guard"
+# Every variable .env.example documents for the backend must actually reach the
+# running backend container (see AGENTS.md's "Definition of done" and
+# compose.yaml's env_file wiring). This does not hardcode the variable list —
+# hand-enumerating variables is exactly the mistake that let Phase 2 settings
+# go undelivered for three tasks in a row — it derives the list from
+# .env.example itself, so a newly documented variable is covered automatically.
+# Host-only / frontend-only / website-only variables never reach the backend
+# process and are deliberately excluded.
+host_or_frontend_only="BACKEND_PORT FRONTEND_PORT WEBSITE_PORT POSTGRES_PORT_HOST REDIS_PORT_HOST VITE_API_BASE_URL INTERNAL_API_BASE_URL PUBLIC_SITE_URL"
+container_env="$(docker compose exec -T backend printenv)"
+missing=()
+for var in $(grep -oE '^[A-Z_][A-Z0-9_]*=' .env.example | sed 's/=$//'); do
+    case " $host_or_frontend_only " in
+        *" $var "*) continue ;;
+    esac
+    if ! grep -q "^${var}=" <<<"$container_env"; then
+        missing+=("$var")
+    fi
+done
+if [ ${#missing[@]} -ne 0 ]; then
+    echo "error: these variables are documented in .env.example but never reached" >&2
+    echo "the backend container's environment (compose.yaml delivery is broken):" >&2
+    printf '  %s\n' "${missing[@]}" >&2
+    exit 1
+fi
+echo "  all backend-relevant .env.example variables reached the container."
+
 echo "==> backend: ruff"
 docker compose exec -T backend ruff check .
 

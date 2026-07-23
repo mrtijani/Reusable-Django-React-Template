@@ -1,0 +1,22 @@
+---
+import Base from '../layouts/Base.astro'
+
+// Resolved at build time from the environment; see .env.example. The website
+// only ever LINKS to the app — no authentication logic lives here, because the
+// cookie and CSRF story belongs entirely to the app and the API.
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173'
+---
+
+<Base title="Create an account">
+  <main>
+    <h1>Create an account</h1>
+    <p>
+      Replace this page with the product's real sign-up pitch. It exists to prove the public site
+      hands off to the application cleanly.
+    </p>
+    <a href={`${appUrl}/register`} data-testid="register-link">Create your account</a>
+    <p>
+      Already have one? <a href={`${appUrl}/login`} data-testid="login-link">Sign in</a>
+    </p>
+  </main>
+</Base>

@@ -4,12 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current state
 
-Phase 1 (Project Foundation) is complete. The repository contains a working walking
-skeleton: seven Compose services, a layered Django backend with an enforced import
-contract, a React frontend, an Astro website, Celery worker and beat, and a full test
-suite.
+Phases 1 (Foundation) and 2 (Identity and Access) are complete. On top of the walking
+skeleton, the backend has three domains — `accounts`, `organizations`, `access` — providing
+cookie-based JWT authentication, organizations with database-stored per-org roles, and
+backend-enforced authorization; the React app has the auth and org-management UI. See
+`sprint_history.md` for the Phase 2 record.
 
-Next: Phase 2 — Identity and Access. Read `sprint_status.md` for the current priority.
+Next: Phase 3 — Billing. Read `sprint_status.md` for the current priority and the two
+planning notes carried forward from Phase 2 (generate frontend types from the OpenAPI
+schema; reuse the established locking / CSRF / provider-boundary patterns).
 
 ## What is being built
 

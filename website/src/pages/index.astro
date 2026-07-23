@@ -13,5 +13,10 @@ const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173'
       Astro service builds and serves.
     </p>
     <a href={appUrl} data-testid="app-link">Open the application</a>
+    <nav>
+      <a href="/register" data-testid="register-entry">Create an account</a>
+      {' · '}
+      <a href="/login" data-testid="login-entry">Sign in</a>
+    </nav>
   </main>
 </Base>

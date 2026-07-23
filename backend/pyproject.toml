@@ -10,6 +10,8 @@ dependencies = [
     "psycopg[binary]>=3.3,<3.4",
     "django-environ>=0.14,<0.15",
     "django-cors-headers>=4.6,<5.0",
+    "drf-spectacular>=0.30,<0.31",
+    "djangorestframework-simplejwt>=5.5,<5.6",
 ]
 
 [dependency-groups]
@@ -25,13 +27,25 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# --ds, NOT the DJANGO_SETTINGS_MODULE ini key. pytest-django resolves the
+# settings module as --ds > $DJANGO_SETTINGS_MODULE > ini key, and Compose
+# exports DJANGO_SETTINGS_MODULE=config.settings.dev into the backend container
+# from .env. With only the ini key set, the environment silently won the whole
+# test suite ran against DEV settings: CELERY_TASK_ALWAYS_EAGER was never on,
+# the fast password hasher was never used, and tests shared the dev Redis cache.
+# --ds outranks the environment, so the intent here actually holds.
+addopts = ["--ds=config.settings.test"]
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py"]
-testpaths = ["domains", "api", "tasks", "tests"]
+# integrations/ was missing, so integrations/tests/ never ran at all.
+testpaths = ["domains", "api", "tasks", "integrations", "tests"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+# Django generates migrations; their line lengths and style are not ours to fix.
+# Mirrors the mypy exclude below.
+extend-exclude = ["*/migrations/*"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "DJ"]
@@ -46,13 +60,14 @@ exclude = ["migrations/"]
 [tool.django-stubs]
 django_settings_module = "config.settings.test"
 
-# --- Architectural boundaries. Enforced as a test in Task 6. ---------------
+# --- Architectural boundaries. Enforced by backend/tests/test_architecture.py,
+# --- which also proves the checks catch a planted violation.
 [tool.importlinter]
 root_packages = ["domains", "api", "integrations", "config", "tasks"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Domains must not depend on delivery, infrastructure, or HTTP layers"
+name = "Domains must not depend on delivery, infrastructure, or vendor SDKs"
 type = "forbidden"
 source_modules = ["domains"]
 forbidden_modules = [
@@ -60,6 +75,15 @@ forbidden_modules = [
     "tasks",
     "integrations",
     "rest_framework",
+    # The provider boundary from AGENTS.md, made executable. Business logic
+    # imports the port in domains/<name>/ports.py; the SDK stays in
+    # integrations/ or the delivery layer. Subpackage-level prohibitions
+    # (django.core.mail, smtplib) cannot be expressed here — import-linter
+    # rejects subpackages of external packages — so they are covered by
+    # test_domains_do_not_import_delivery_or_vendor_sdks instead.
+    "rest_framework_simplejwt",
+    "jwt",
+    "celery",
 ]
 
 [[tool.importlinter.contracts]]

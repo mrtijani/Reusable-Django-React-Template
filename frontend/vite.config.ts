@@ -10,4 +10,5 @@ export default defineConfig({
     // Polling costs CPU but is the difference between HMR working and not.
     watch: { usePolling: true, interval: 300 },
   },
+  appType: 'spa',
 })

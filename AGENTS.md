@@ -24,9 +24,10 @@ Imports flow in one direction only:
 
 - `domains/**` must not import `api`, `tasks`, or `integrations` (first-party layers), nor
   Django's request/delivery layer (`django.http`, `django.shortcuts`, `django.views`,
-  `django.urls`, `django.template`) or `rest_framework`.
+  `django.urls`, `django.template`), nor `rest_framework`, `rest_framework_simplejwt`,
+  `jwt`, or `celery` (see "The provider boundary rule" below).
 - `domains/**` **may** import plain `django` (e.g. `django.db` for the ORM) — this is
-  deliberate, not an oversight, because Phase 2 domain models will live in
+  deliberate, not an oversight, because Phase 2 domain models live in
   `domains/<name>/models.py`. Only the delivery-facing subpackages are off limits.
 - `api/**` and `tasks/**` call into `domains/**`. Never the reverse.
 
@@ -34,16 +35,43 @@ This is enforced by **two** tests in `backend/tests/test_architecture.py`:
 
 - `test_import_contracts_hold` runs the `lint-imports` console script (import-linter)
   against the contracts in `backend/pyproject.toml`'s `[tool.importlinter]` section. Those
-  contracts cover only first-party packages (`domains`, `api`, `integrations`, `config`,
-  `tasks`): a `forbidden` contract stops `domains` importing `api`, `tasks`, `integrations`,
-  or `rest_framework`, and a `layers` contract orders `api | tasks` above `domains`.
-- `test_domains_do_not_import_django_request_layer` is a separate AST-based test, because
+  contracts cover only first-party top-level packages: a `forbidden` contract stops
+  `domains` importing `api`, `tasks`, `integrations`, `rest_framework`,
+  `rest_framework_simplejwt`, `jwt`, or `celery`, and a `layers` contract orders
+  `api | tasks` above `domains`.
+- `test_domains_do_not_import_delivery_or_vendor_sdks` is a separate AST-based test, because
   import-linter's `forbidden` contract type rejects subpackages of external packages
   (`django.http` is not expressible as a first-party subpackage). It walks every `.py` file
   under `backend/domains/` and fails on any `import`/`from ... import` of `django.http`,
-  `django.shortcuts`, `django.views`, `django.urls`, `django.template`, or `rest_framework`.
+  `django.shortcuts`, `django.views`, `django.urls`, `django.template`, `django.core.mail`,
+  or `smtplib` — matching both the `import x` form and the `from parent import child` form
+  (e.g. it catches `from django.core import mail`, not only `from django.core.mail import
+  send_mail`).
 
 Both tests run as part of `pytest` (see Testing below) and will fail the build.
+
+### The user-model split: FKs vs. type annotations
+
+Model `ForeignKey`s to the user reference `settings.AUTH_USER_MODEL`, not
+`domains.accounts.models.User` — that is what keeps a tenancy or access-control app
+decoupled from the concrete identity implementation, and it is enforced the normal way:
+change `AUTH_USER_MODEL` and the FK still resolves.
+
+Service-layer *type annotations*, however, import the concrete `User`. This is not an
+inconsistency to be cleaned up: django-stubs resolves a `ForeignKey(settings.AUTH_USER_MODEL)`
+to the concrete model at the type level regardless of the runtime setting, so a parameter
+typed `AbstractBaseUser` fails mypy's `disallow_untyped_defs` checking the moment it is passed
+to anything expecting the concrete type. Typing the parameter as `User` is the only annotation
+that satisfies the type checker as currently configured.
+
+What this does and does not mean: it does not mean the FK is secretly coupled to `User` —
+the database constraint and Django's model resolution machinery never see the concrete class.
+It does mean that swapping `AUTH_USER_MODEL` for a different model is not purely a settings
+change: every service-layer signature typed `User` would need to be retyped (and would still
+hit the same django-stubs resolution issue against the new concrete model). That is a known,
+accepted cost of the current stubs setup, not a bug — do not "fix" it by loosening
+`disallow_untyped_defs`, adding `# type: ignore`, or churning annotations back to
+`AbstractBaseUser` without first resolving the stubs limitation itself.
 
 **Business rules live in `domains/`.** Not in views, serializers, Celery tasks, React
 components, or middleware. Those layers orchestrate; they do not decide. If you find
@@ -64,10 +92,19 @@ Concrete providers live in `backend/integrations/` behind an interface the domai
 Paystack is the first payment provider, not the only one. Swapping providers must not
 require touching a single domain module.
 
-**This rule is not yet automatically enforced.** `backend/pyproject.toml`'s import-linter
-`forbidden` contract covers first-party layers and `rest_framework`; nothing today stops a
-domain module importing a vendor SDK directly. A green suite is not proof of compliance —
-see Recommended next steps in `sprint_history.md`.
+**This rule is enforced, and the enforcement is itself tested.** Two mechanisms cover it,
+because neither is sufficient alone:
+
+- `backend/pyproject.toml`'s import-linter `forbidden` contract blocks top-level vendor
+  packages (`rest_framework`, `rest_framework_simplejwt`, `jwt`, `celery`) and the
+  first-party layers (`api`, `tasks`, `integrations`).
+- `backend/tests/test_architecture.py` blocks the subpackage-level cases import-linter
+  cannot express — `django.http`, `django.core.mail`, `smtplib` and the rest — by parsing
+  every file under `backend/domains/` with `ast`.
+
+Both checks have a companion test that plants a deliberate violation and asserts the check
+fails, so a green suite is now evidence that something was actually checked. Adding a new
+provider means adding its top-level package to the contract in the same commit.
 
 ### Authorization
 
@@ -80,6 +117,23 @@ Celery) unauthenticated. This was a deliberate Phase 1 decision, not an oversigh
 an explicit item for the Phase 5 security review. Do not "fix" it in isolation without
 checking whether Phase 5 has already addressed it in `sprint_history.md`.
 
+**Known Phase 2 exception:** registration converts every pending invitation for the
+registrant's address (`backend/domains/organizations/services.py::convert_pending_invitations`,
+called from `backend/api/v1/auth/registration.py`) before that address's ownership is
+proven — per spec §5, invitations convert "on registration," not only via the invited
+link's own accept flow. This is a deliberate Phase 2 decision, not an oversight, and it
+accepts a known risk: typing an invited address into the registration form consumes that
+invitation immediately, before anyone has clicked the emailed link or proven inbox
+control. An attacker who knows or guesses an invited address can register with it first,
+consuming the invite and attaching its membership to an account with a password the
+attacker chose. What IS gated is login — the account stays inactive and cannot
+authenticate until the verification email is confirmed, so there is no early *usable*
+access. What is NOT gated is the invitation's consumption: if the real owner later clicks
+the unsolicited verification link anyway, the account activates with the attacker's
+password and the org membership already attached. This is an explicit item for the
+Phase 5 security review. Do not "fix" it in isolation without checking whether Phase 5
+has already addressed it in `sprint_history.md`.
+
 ### Background processing
 
 Celery task bodies are thin wrappers that call into `domains/`. Task failures must be
@@ -90,8 +144,10 @@ recorded and observable — never swallowed.
 - Follow the existing patterns in the file you are editing.
 - Prefer small, focused modules. A file that has grown to do several unrelated things
   should be split as part of the work that touches it.
-- No environment-varying value is hardcoded. Read it from the environment and document it
-  in `.env.example`.
+- No environment-varying value is hardcoded. Read it from the environment, document it in
+  `.env.example`, and confirm it actually reaches the service that reads it (`docker compose
+  exec -T backend printenv | grep <VAR>` after `docker compose up -d --force-recreate`) — a
+  variable is not delivered just because it is documented.
 - `config/settings/prod.py` fails loudly on missing secrets. Keep it that way.
 - Host ports are environment-configurable, not hardcoded: `BACKEND_PORT`, `FRONTEND_PORT`,
   `WEBSITE_PORT`, `POSTGRES_PORT_HOST`, and `REDIS_PORT_HOST` in `.env` (see
@@ -105,6 +161,14 @@ recorded and observable — never swallowed.
   This exists because all three racing `migrate` on first boot crashed with
   `MigrationSchemaMissing` (Django's advisory lock does not cover initial table creation).
   Do not add `RUN_MIGRATIONS: "true"` to the worker or beat environment.
+- Adding a backend dependency is a two-step change, not one: (1) edit
+  `backend/pyproject.toml` and run `uv lock` locally, committing the updated
+  `backend/uv.lock` — the Dockerfile runs `uv sync --locked`, which fails closed on a
+  lockfile that doesn't match `pyproject.toml`; and (2) recreate the container with
+  `docker compose build backend && docker compose up -d backend --force-recreate -V`
+  — a plain `up -d` reuses the previous container's anonymous `/app/.venv` volume,
+  which shadows the freshly built image's virtualenv and leaves the new package
+  missing, surfacing as a confusing `ModuleNotFoundError` instead of a build failure.
 - pnpm supply-chain settings in `frontend/pnpm-workspace.yaml`
   (`minimumReleaseAgeExclude`) and `website/pnpm-workspace.yaml` (`allowBuilds: esbuild:
   true`) are deliberate, narrow exceptions with a documented reason in each file. Do not add
@@ -163,7 +227,8 @@ A change is done when all of the following are true:
 
 - [ ] The code works and follows the architecture rules above.
 - [ ] Tests are written and `scripts/test.sh` passes in full.
-- [ ] `.env.example` documents any new environment variable.
+- [ ] `.env.example` documents any new environment variable, and it is confirmed to actually
+      reach the process that reads it — documenting it is not enough.
 - [ ] `sprint_status.md` is updated to reflect the new state.
 
 Updating `sprint_status.md` is part of implementing the change, not a follow-up chore.
