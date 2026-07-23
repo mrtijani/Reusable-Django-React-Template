@@ -115,6 +115,23 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=False)
 
+# --- Payments / Billing ------------------------------------------------------
+# PAYMENT_GATEWAY_ADAPTER selects the integrations/paystack/ implementation the
+# application uses (mirrors EMAIL_BACKEND_ADAPTER above): "stub" is a
+# deterministic, no-network implementation for dev/test; "paystack" makes real
+# calls against PAYSTACK_BASE_URL using PAYSTACK_SECRET_KEY.
+PAYMENT_GATEWAY_ADAPTER = env("PAYMENT_GATEWAY_ADAPTER", default="stub")
+PAYSTACK_SECRET_KEY = env("PAYSTACK_SECRET_KEY", default="")
+PAYSTACK_PUBLIC_KEY = env("PAYSTACK_PUBLIC_KEY", default="")
+PAYSTACK_BASE_URL = env("PAYSTACK_BASE_URL", default="https://api.paystack.co")
+BILLING_CURRENCY = env("BILLING_CURRENCY", default="NGN")
+BILLING_GRACE_DAYS = env.int("BILLING_GRACE_DAYS", default=3)
+# Paystack has no zero-charge card tokenization. Trials obtain a reusable
+# authorization by charging this amount (minor units) at checkout; the first
+# full charge happens at trial end. Documented simplification — a product may
+# raise this or refund it. See integrations/paystack/gateway.py.
+BILLING_CARD_AUTH_AMOUNT = env.int("BILLING_CARD_AUTH_AMOUNT", default=5000)
+
 REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,

@@ -47,6 +47,7 @@ def test_prod_settings_import_cleanly_with_real_secrets() -> None:
     env = {
         "DJANGO_SECRET_KEY": "a-genuinely-random-production-value",
         "POSTGRES_PASSWORD": "a-real-password",
+        "PAYSTACK_SECRET_KEY": "sk_live_a-real-paystack-secret",
     }
     with mock.patch.dict(os.environ, env, clear=True):
         prod = _reimport_prod()
