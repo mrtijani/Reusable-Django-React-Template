@@ -40,7 +40,7 @@ These are the constraints most likely to be violated by ordinary Django/React wo
 
 - **Business rules live in domain modules, never in views, API endpoints, React components, middleware, or Celery tasks.** Those layers orchestrate; they do not decide.
 - **Keep presentation, application workflows, business logic, data access, external integrations, middleware, and background processing separated.** Each business domain must be independently testable.
-- **Infrastructure providers sit behind boundaries.** Billing logic must not import Paystack directly — Paystack is the first provider, not the only one. Same for email: swapping providers must not touch business workflows.
+- **Infrastructure providers sit behind boundaries.** Billing logic must not import Paystack directly — Paystack is the first provider, not the only one. Same for email: swapping providers must not touch business workflows. This is enforced: the import contract fails the build if a domain imports a vendor SDK (see `AGENTS.md`).
 - **Authorization is enforced in the backend.** Frontend route protection is UX, never the security control.
 - Celery failures must be recorded and observable, not silently swallowed.
 
@@ -84,8 +84,8 @@ Backend-specific, run inside the container:
 
 ```bash
 docker compose exec backend pytest                                  # whole suite
-docker compose exec backend pytest domains/health/tests/test_services.py -v   # one file
-docker compose exec backend pytest domains/health/tests/test_services.py::test_report_is_immutable -v  # one test
+docker compose exec backend pytest domains/accounts/tests/test_authentication.py -v   # one file
+docker compose exec backend pytest domains/accounts/tests/test_authentication.py::test_correct_credentials_return_the_user -v  # one test
 docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py makemigrations
 docker compose exec backend ruff check --fix .
@@ -98,5 +98,5 @@ Frontend and website:
 docker compose exec frontend pnpm test        # vitest
 docker compose exec frontend pnpm typecheck
 docker compose exec website pnpm check        # astro check
-cd frontend && pnpm test:e2e                  # Playwright, against the running stack
+cd frontend && pnpm test:e2e                  # Playwright: health smoke + full identity flow, against the running stack
 ```

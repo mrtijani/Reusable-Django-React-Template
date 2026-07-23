@@ -78,10 +78,14 @@ components, or middleware. Those layers orchestrate; they do not decide. If you 
 yourself writing an `if` that encodes a business decision inside a view, it belongs in a
 domain service.
 
-`backend/domains/health/` is the worked example: a pure service
+`backend/domains/health/` is the minimal worked example: a pure service
 (`backend/domains/health/services.py`) that receives its infrastructure probes as
 arguments, is unit-tested entirely with fakes, and is wired to real probes
 (`backend/integrations/probes.py`) at the delivery layer in `backend/api/v1/views.py`.
+The Phase 2 domains — `accounts` (identity), `organizations` (tenancy and roles), and
+`access` (the permission catalogue and resolution) — are fuller examples of the same
+pattern: services that take their infrastructure (an `EmailSender`, a clock) as arguments,
+with delivery and cookie/JWT handling in `backend/api/v1/auth/` and `backend/api/v1/orgs/`.
 
 ### The provider boundary rule
 
@@ -191,8 +195,9 @@ This runs, in order: `ruff check`, `ruff format --check`, and `mypy` against the
 `pytest -v` in the backend container (this includes both architecture-contract tests
 above); `pnpm typecheck`, `pnpm test` (vitest), and `pnpm lint` (ESLint) in the frontend
 container; `pnpm check` (astro check) and `pnpm build` in the website container; and
-finally the Playwright end-to-end smoke test (`cd frontend && pnpm test:e2e`), run on the
-host against the already-running stack, not inside a container.
+finally the Playwright end-to-end tests (`cd frontend && pnpm test:e2e`) — a health smoke
+test and the full identity flow (register → verify → login → invite → logout against the
+real stack) — run on the host against the already-running stack, not inside a container.
 
 The Playwright step runs on the host, not in a container, so a clean machine also needs
 host-side Node and pnpm, `pnpm install` run in `frontend/`, and
