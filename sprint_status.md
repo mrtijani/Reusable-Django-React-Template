@@ -20,8 +20,9 @@ convert on registration) is complete. Task 15a (`/api/v1/auth/me/` now carries
 organization context — memberships, active organization, resolved permissions) is
 complete. This closes Part B (backend identity and access). Task 16 (the API client
 — `frontend/src/api/client.ts` — with CSRF and coalesced refresh) opens Part C and is
-complete. Next: Task 17 — `AuthProvider`, hydrating session state from `/auth/me/`
-via this client.
+complete. Task 17 (`AuthProvider`, `<ProtectedRoute>`, and `usePermission`, hydrating
+session state from `/auth/me/` via that client) is complete. Next: Task 18 — the
+login/registration screens that consume `AuthProvider`.
 
 ## Completed
 
@@ -507,6 +508,59 @@ via this client.
   `.superpowers/sdd/task-16-report.md`. Frontend suite is 16 tests (7 existing plus
   9 new). No dependency was added; no `any` introduced; TypeScript stays `^6.0.2`.
 
+- Task 17: Added `frontend/src/auth/` — `AuthProvider` (hydrates `GET
+  /api/v1/auth/me/` on mount and exposes `status`, `user`, `memberships`,
+  `activeOrganization`, `permissions`, `login`, `logout`, `register`,
+  `selectOrganization`, `reload`), `<ProtectedRoute>`, and `usePermission`.
+  Added `react-router` (`^8.2.0`) — the frontend's first router; the resolved
+  `8.2.0` had already cleared pnpm's `minimumReleaseAge` quarantine, so no
+  `minimumReleaseAgeExclude` entry was needed in `frontend/pnpm-workspace.yaml`.
+  Both `usePermission` and `<ProtectedRoute>` carry an explicit comment that
+  they are UX affordances only, never the security control — the backend
+  independently re-derives permissions on every org-scoped request through
+  `HasOrgPermission` (Task 14) and returns 403/404 regardless of what the
+  frontend believes. `<ProtectedRoute>` renders a loading placeholder (not a
+  redirect) while `status === 'loading'`, so a logged-in user is never bounced
+  to `/login` mid-hydration on refresh; this is asserted by a dedicated test
+  that checks no redirect occurred during the loading phase, not merely that
+  authenticated/anonymous outcomes are correct. `selectOrganization` re-hydrates
+  via `?organization=<slug>` rather than filtering a cached permission list —
+  the backend is the authority on what an org's permissions are. `AuthProvider`
+  subscribes to Task 16's `onAuthLost` in a `useEffect` that returns an
+  unsubscribe, per Task 16's review note that listeners are not cleared by
+  `resetAuthState`.
+  Deviation from the brief (contract correction, not a style choice): the
+  brief's `types.ts`, `AuthProvider.tsx`, and test fixtures assumed a nested
+  `MeResponse` shape (`{user: {...}, ...}`, `active_organization` as a bare
+  slug string, membership `role` as `{id, name}` with a `status` field) that
+  predates Task 15a and does not match the real, already-shipped
+  `GET /api/v1/auth/me/` contract. Confirmed by reading
+  `backend/api/v1/auth/serializers.py::user_payload` directly: the actual
+  payload is flat (`id`, `email`, `is_verified`, `date_joined` at the top
+  level), `active_organization` is `{slug, name} | null`, and each membership
+  is `{slug, name, role}` with `role` a plain string (the endpoint only lists
+  ACTIVE memberships, so a `status` field would be meaningless). `types.ts`
+  was written to match the serializer field-for-field, with a comment naming
+  it as the source of truth, and the test fixtures use the real shape so the
+  suite exercises the actual contract rather than a stale one. No part of the
+  `AuthValue`/`usePermission`/`<ProtectedRoute>` API surface or behaviour
+  changed. A second lint-driven deviation: the brief's mount effect called the
+  shared `hydrate` helper directly, which `eslint-plugin-react-hooks`'s
+  `set-state-in-effect` rule (v7) flags as calling setState from an effect
+  body; the mount effect now performs the fetch and `setState` inline
+  (matching the "subscribe to an external event, setState in a callback"
+  pattern the rule expects), while `hydrate` remains available for
+  `login`/`selectOrganization`/`reload`, which run outside effects. Added a
+  `ProtectedRoute.test.tsx` beyond the brief's single `AuthProvider.test.tsx`
+  (which does not exercise `<ProtectedRoute>` at all), covering the
+  loading/anonymous/authenticated cases with `MemoryRouter`, and two
+  `AuthProvider` tests beyond the brief's four — org-switch re-hydration and
+  `onAuthLost` clearing the session — since the brief's own fixture list
+  omitted both despite the task's test-rigour requirements naming them.
+  Frontend suite is now 25 tests (16 existing plus 9 new: 6 in
+  `AuthProvider.test.tsx`, 3 in `ProtectedRoute.test.tsx`). See
+  `.superpowers/sdd/task-17-report.md`.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -568,6 +622,8 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
+frontend suite is at 25 tests (16 plus 9 added in Task 17 — 6 in
+`src/auth/AuthProvider.test.tsx`, 3 in `src/auth/ProtectedRoute.test.tsx`). The
 backend suite is at 285 tests (284 plus 1 added fixing Task 15a's review findings — see
 "Completed" above). The 284 figure was 278 plus 6 added in Task 15a.
 The 278 figure was 276 plus 2 added fixing Task 15's review findings — the
