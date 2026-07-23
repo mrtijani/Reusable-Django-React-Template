@@ -69,4 +69,20 @@ app.conf.beat_schedule = {
         "task": "tasks.demo.heartbeat",
         "schedule": 60.0,
     },
+    "billing-renew-due-subscriptions": {
+        "task": "tasks.billing.renew_due_subscriptions",
+        "schedule": 3600.0,
+    },
+    "billing-end-trials": {
+        "task": "tasks.billing.end_trials",
+        "schedule": 3600.0,
+    },
+    "billing-expire-past-due-subscriptions": {
+        "task": "tasks.billing.expire_past_due_subscriptions",
+        "schedule": 3600.0,
+    },
+    "billing-reconcile-pending-payments": {
+        "task": "tasks.billing.reconcile_pending_payments",
+        "schedule": 900.0,
+    },
 }
