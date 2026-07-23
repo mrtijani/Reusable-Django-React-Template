@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 import pytest
+from django.urls import URLPattern, URLResolver
 from rest_framework.test import APIClient
 
 from api.v1.orgs import urls as orgs_urls
@@ -178,13 +179,19 @@ ENDPOINTS: list[tuple[str, str, str]] = [
     ("post", "/api/v1/orgs/{slug}/roles/", catalogue.ORG_ROLES_MANAGE),
     ("put", "/api/v1/orgs/{slug}/roles/{role_id}/", catalogue.ORG_ROLES_MANAGE),
     ("delete", "/api/v1/orgs/{slug}/roles/{role_id}/", catalogue.ORG_ROLES_MANAGE),
+    ("get", "/api/v1/orgs/{slug}/billing/subscription/", catalogue.BILLING_VIEW),
+    ("get", "/api/v1/orgs/{slug}/billing/payments/", catalogue.BILLING_VIEW),
+    ("get", "/api/v1/orgs/{slug}/billing/invoices/", catalogue.BILLING_VIEW),
+    ("get", "/api/v1/orgs/{slug}/billing/invoices/{invoice_id}/", catalogue.BILLING_VIEW),
 ]
 
 IDS = [f"{method}-{path}" for method, path, _ in ENDPOINTS]
 
 
-def _url(path: str, *, org: Organization, user_id: int, role_id: int) -> str:
-    return path.format(slug=org.slug, user_id=user_id, role_id=role_id)
+def _url(
+    path: str, *, org: Organization, user_id: int, role_id: int, invoice_id: int = 999999
+) -> str:
+    return path.format(slug=org.slug, user_id=user_id, role_id=role_id, invoice_id=invoice_id)
 
 
 @pytest.mark.parametrize(("method", "path", "required"), ENDPOINTS, ids=IDS)
@@ -248,18 +255,34 @@ def _route_to_path_template(route: str) -> str:
     return f"/api/v1/orgs/{converted}"
 
 
+def _leaf_routes(patterns: Sequence[object], prefix: str = "") -> set[str]:
+    """Flatten urlpatterns into full route strings, descending into `include()`d
+    resolvers (like org_urls.py's billing include) rather than stopping at the
+    include's own pattern. That is what lets a route nested two includes deep
+    still show up as a single, complete path here.
+    """
+    routes: set[str] = set()
+    for pattern in patterns:
+        if isinstance(pattern, URLResolver):
+            routes |= _leaf_routes(pattern.url_patterns, prefix=f"{prefix}{pattern.pattern}")
+        elif isinstance(pattern, URLPattern):
+            routes.add(f"{prefix}{pattern.pattern}")
+    return routes
+
+
 def test_every_org_scoped_route_has_an_endpoints_matrix_entry() -> None:
-    """Makes the docstring's claim true: a route added to orgs/urls.py without a
-    matrix entry must fail here, not pass silently.
+    """Makes the docstring's claim true: a route added to orgs/urls.py (or to an
+    org-scoped include, like billing's org_urls.py) without a matrix entry must
+    fail here, not pass silently.
 
     Only org-scoped routes (those carrying the `<slug:slug>` segment) are in
     scope — `/`, `/permissions/` are not tenant-scoped and are covered by their
     own dedicated tests above.
     """
     org_scoped_routes = {
-        _route_to_path_template(str(pattern.pattern))
-        for pattern in orgs_urls.urlpatterns
-        if "<slug:slug>" in str(pattern.pattern)
+        _route_to_path_template(route)
+        for route in _leaf_routes(orgs_urls.urlpatterns)
+        if "<slug:slug>" in route
     }
     matrix_paths = {path for _, path, _ in ENDPOINTS}
 

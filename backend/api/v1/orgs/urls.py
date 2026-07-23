@@ -1,6 +1,6 @@
 """Routes for the organizations surface."""
 
-from django.urls import path
+from django.urls import include, path
 
 from .views import (
     MemberInviteView,
@@ -34,4 +34,5 @@ urlpatterns = [
     ),
     path("<slug:slug>/roles/", RoleListView.as_view(), name="role-list"),
     path("<slug:slug>/roles/<int:role_id>/", RoleDetailView.as_view(), name="role-detail"),
+    path("<slug:slug>/billing/", include("api.v1.billing.org_urls")),
 ]
