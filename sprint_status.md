@@ -42,13 +42,14 @@ Things to carry into Phase 4's planning, learned in Phase 3:
 
 None.
 
-## Phase 3 acceptance — intended for a clean volume
+## Phase 3 acceptance — verified from a clean volume
 
-Verified against the running (warm) stack in this session; the controller runs
-`docker compose down -v && docker compose up -d --build` separately to confirm these hold
-from a cold database as well (the line below will be finalized once that run completes):
+Re-verified after `docker compose down -v && docker compose up -d --build` (a cold database,
+which is what surfaces migration-ordering failures a warm one hides). The full gate
+(`scripts/test.sh`) then passed end to end against the cold stack, including all three
+Playwright e2e flows:
 
-- [x] All services healthy from empty; billing migrations apply cleanly on a cold database — **pending the controller's cold-volume run**
+- [x] All services healthy from empty; billing migrations (three new apps + the `billing.*` data migration) apply cleanly on a cold database
 - [x] Product-defined plans (monthly + annual, grouped) render on the Astro pricing page from the live API
 - [x] Subscribe → Paystack checkout → activation via signed webhook; entitlements flip (Playwright, real stack, real HMAC-SHA512 signature)
 - [x] A renewal charge on a saved authorization extends the period
