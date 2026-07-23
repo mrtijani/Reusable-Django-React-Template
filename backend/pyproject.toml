@@ -84,6 +84,7 @@ forbidden_modules = [
     "rest_framework_simplejwt",
     "jwt",
     "celery",
+    "httpx",
 ]
 
 [[tool.importlinter.contracts]]

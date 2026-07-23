@@ -53,6 +53,7 @@ FORBIDDEN_MODULE_PREFIXES = (
     "rest_framework_simplejwt",
     "jwt",
     "smtplib",
+    "httpx",
 )
 
 DOMAINS_ROOT = BACKEND_ROOT / "domains"
@@ -150,6 +151,7 @@ def test_the_forbidden_import_scan_detects_a_real_violation(tmp_path: Path) -> N
         textwrap.dedent(
             """
             import smtplib
+            import httpx
             import rest_framework_simplejwt.tokens as tokens
             from django.core.mail import send_mail
             """
@@ -159,8 +161,9 @@ def test_the_forbidden_import_scan_detects_a_real_violation(tmp_path: Path) -> N
 
     violations = scan_for_forbidden_imports(tmp_path)
 
-    assert len(violations) == 3, violations
+    assert len(violations) == 4, violations
     assert any("smtplib" in v for v in violations)
+    assert any("httpx" in v for v in violations)
     assert any("rest_framework_simplejwt" in v for v in violations)
     assert any("django.core.mail" in v for v in violations)
     assert all("clean.py" not in v for v in violations), (
@@ -249,6 +252,39 @@ def test_the_import_contract_actually_fails_on_a_violation() -> None:
     # output, so a broken contract can't hide behind an unrelated failure.
     combined_output = result.stdout + result.stderr
     assert "rest_framework_simplejwt" in combined_output, (
+        "lint-imports failed, but not for the planted violation — the offending "
+        "module name never appears in its output, so this failure may be "
+        f"unrelated to the contract under test.\n\n{combined_output}"
+    )
+
+
+def test_the_import_contract_actually_fails_on_an_httpx_violation() -> None:
+    """Prove `lint-imports` also bites on httpx, the provider boundary's HTTP client.
+
+    httpx is the Paystack adapter's transport (added next task); it must stay
+    confined to integrations/, never imported directly from domains/. Mirrors
+    test_the_import_contract_actually_fails_on_a_violation above.
+    """
+    probe = DOMAINS_ROOT / "_httpx_probe.py"
+    probe.write_text("import httpx\n", encoding="utf-8")
+    try:
+        result = subprocess.run(
+            ["lint-imports"],
+            cwd=BACKEND_ROOT,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        probe.unlink(missing_ok=True)
+        shutil.rmtree(DOMAINS_ROOT / "__pycache__", ignore_errors=True)
+
+    assert result.returncode != 0, (
+        "lint-imports reported success while domains/ imported httpx. "
+        "The contract in backend/pyproject.toml is not covering what it claims "
+        f"to.\n\n{result.stdout}\n{result.stderr}"
+    )
+    combined_output = result.stdout + result.stderr
+    assert "httpx" in combined_output, (
         "lint-imports failed, but not for the planted violation — the offending "
         "module name never appears in its output, so this failure may be "
         f"unrelated to the contract under test.\n\n{combined_output}"
