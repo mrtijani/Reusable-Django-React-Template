@@ -11,7 +11,16 @@ webhook stay flat, in urls.py.
 
 from django.urls import path
 
-from .views import InvoiceDetailView, InvoiceListView, PaymentListView, SubscriptionView
+from .views import (
+    CancelView,
+    ChangePlanView,
+    CheckoutView,
+    InvoiceDetailView,
+    InvoiceListView,
+    PaymentListView,
+    SubscriptionView,
+    VerifyView,
+)
 
 app_name = "billing_org"
 
@@ -20,4 +29,8 @@ urlpatterns = [
     path("payments/", PaymentListView.as_view(), name="payment-list"),
     path("invoices/", InvoiceListView.as_view(), name="invoice-list"),
     path("invoices/<int:invoice_id>/", InvoiceDetailView.as_view(), name="invoice-detail"),
+    path("checkout/", CheckoutView.as_view(), name="checkout"),
+    path("verify/", VerifyView.as_view(), name="verify"),
+    path("change/", ChangePlanView.as_view(), name="change-plan"),
+    path("cancel/", CancelView.as_view(), name="cancel"),
 ]

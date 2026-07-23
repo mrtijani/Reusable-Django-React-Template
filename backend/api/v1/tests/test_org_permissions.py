@@ -183,6 +183,10 @@ ENDPOINTS: list[tuple[str, str, str]] = [
     ("get", "/api/v1/orgs/{slug}/billing/payments/", catalogue.BILLING_VIEW),
     ("get", "/api/v1/orgs/{slug}/billing/invoices/", catalogue.BILLING_VIEW),
     ("get", "/api/v1/orgs/{slug}/billing/invoices/{invoice_id}/", catalogue.BILLING_VIEW),
+    ("post", "/api/v1/orgs/{slug}/billing/checkout/", catalogue.BILLING_MANAGE),
+    ("get", "/api/v1/orgs/{slug}/billing/verify/", catalogue.BILLING_MANAGE),
+    ("post", "/api/v1/orgs/{slug}/billing/change/", catalogue.BILLING_MANAGE),
+    ("post", "/api/v1/orgs/{slug}/billing/cancel/", catalogue.BILLING_MANAGE),
 ]
 
 IDS = [f"{method}-{path}" for method, path, _ in ENDPOINTS]

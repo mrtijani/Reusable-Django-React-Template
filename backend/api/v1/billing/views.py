@@ -1,4 +1,4 @@
-"""Billing read delivery.
+"""Billing delivery: the read endpoints plus the four billing.manage writes.
 
 Views orchestrate: they resolve the organization the permission class already
 authorized, call a domain service, and shape the result. There is no `if`
@@ -12,10 +12,31 @@ AllowAny and lives under the flat `/api/v1/billing/` prefix rather than
 organization's slug and reuses HasOrgPermission + get_organization exactly as
 api/v1/orgs/views.py does, which is what makes a foreign org 404 instead of
 403 "for free" — see api/v1/permissions.py.
+
+The four write views (checkout/verify/change/cancel) compose the billing and
+payments domains with the gateway injected at the delivery edge, exactly as
+api/v1/orgs/views.py::MemberInviteView injects QueuedEmailSender: the amount
+charged is always read off the Plan (or settings.BILLING_CARD_AUTH_AMOUNT for
+a trial's card-auth hold) server-side, never taken from the request body —
+the client sends a plan *slug*, never an amount.
+
+Verify's idempotency relies on two guards, not one: domains.payments.services
+.record_payment is idempotent on provider_reference (a second call for a
+reference that already has a Payment row returns that row rather than
+inserting a second one, so replays and a webhook/verify race can never double
+-record a charge), and the subscription's own status is checked before
+activate_from_charge runs (only fired while still INCOMPLETE), so a second
+verify call — or one that loses a race with the webhook — never re-activates
+or double-invoices an already-active subscription.
 """
 
 from __future__ import annotations
 
+import secrets
+from typing import cast
+
+from django.conf import settings
+from django.utils import timezone
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
@@ -24,17 +45,34 @@ from rest_framework.response import Response
 from api.v1.csrf import CsrfProtectedAPIView, CsrfProtectedGenericAPIView
 from api.v1.permissions import HasOrgPermission, get_organization
 from domains.access import catalogue as access_catalogue
+from domains.accounts.models import User
 from domains.billing import catalogue as billing_catalogue
+from domains.billing import errors as billing_errors
 from domains.billing import services as billing_services
 from domains.billing.models import Plan, Subscription
 from domains.organizations.models import Organization
+from domains.payments import services as payments_services
 from domains.payments.models import Invoice, Payment
+from integrations.email.queued import QueuedEmailSender
+from integrations.paystack import get_payment_gateway
 
+from .exceptions import (
+    AlreadySubscribedError,
+    NoActiveSubscriptionError,
+    NoPaymentMethodError,
+    SamePlanError,
+)
 from .serializers import (
+    CancelSerializer,
+    ChangePlanSerializer,
+    CheckoutResponseSerializer,
+    CheckoutSerializer,
     InvoiceSerializer,
     PaymentSerializer,
     PlanSerializer,
+    SubscriptionSerializer,
     SubscriptionSnapshotSerializer,
+    VerifyResultSerializer,
 )
 
 
@@ -118,6 +156,22 @@ def _invoice_payload(invoice: Invoice) -> dict[str, object]:
     }
 
 
+def _caller(request: Request) -> User:
+    """Narrow request.user to the concrete model the domain is typed against.
+
+    Safe wherever it is called: every view here requires authentication, so an
+    AnonymousUser has already been turned into a 401 by the permission layer.
+    """
+    return cast(User, request.user)
+
+
+def _plan_by_slug(plan_slug: str) -> Plan:
+    plan = Plan.objects.filter(slug=plan_slug, is_active=True).first()
+    if plan is None:
+        raise NotFound("Plan not found.")
+    return plan
+
+
 def _own_invoice(organization: Organization, invoice_id: int) -> Invoice:
     """Fetch an invoice, 404ing if it belongs to another organization.
 
@@ -199,3 +253,214 @@ class InvoiceDetailView(CsrfProtectedAPIView):
         organization = get_organization(request)
         invoice = _own_invoice(organization, invoice_id)
         return Response(InvoiceSerializer(_invoice_payload(invoice)).data)
+
+
+class CheckoutView(CsrfProtectedAPIView):
+    """Begin a subscription: create it, then start a gateway transaction for it.
+
+    The amount charged is server-computed from the Plan the subscription now
+    holds — the plan's price, or settings.BILLING_CARD_AUTH_AMOUNT when
+    start_checkout put the subscription into TRIALING (a card-verification
+    hold, not the plan's price, since nothing is owed during a trial). The
+    client sends only a plan slug; it never gets to name a number.
+    """
+
+    permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
+
+    def post(self, request: Request, slug: str) -> Response:
+        organization = get_organization(request)
+        form = CheckoutSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        plan = _plan_by_slug(form.validated_data["plan_slug"])
+        now = timezone.now()
+
+        try:
+            subscription = billing_services.start_checkout(
+                organization=organization, plan=plan, now=now
+            )
+        except billing_errors.AlreadySubscribed as exc:
+            raise AlreadySubscribedError from exc
+
+        amount = (
+            settings.BILLING_CARD_AUTH_AMOUNT
+            if subscription.status == Subscription.Status.TRIALING
+            else plan.amount
+        )
+        reference = f"chk_{subscription.pk}_{secrets.token_urlsafe(12)}"
+        gateway = get_payment_gateway()
+        initialized = gateway.initialize_transaction(
+            amount=amount,
+            currency=plan.currency,
+            email=_caller(request).email,
+            reference=reference,
+            metadata={"organization_id": organization.pk, "subscription_id": subscription.pk},
+        )
+        payments_services.record_payment(
+            organization=organization,
+            subscription=subscription,
+            amount=amount,
+            currency=plan.currency,
+            purpose=Payment.Purpose.INITIAL,
+            provider_reference=initialized.reference,
+            status=Payment.Status.PENDING,
+            now=now,
+        )
+
+        payload = {
+            "authorization_url": initialized.authorization_url,
+            "reference": initialized.reference,
+        }
+        return Response(CheckoutResponseSerializer(payload).data)
+
+
+class VerifyView(CsrfProtectedAPIView):
+    """Confirm a gateway transaction and, the first time, apply its effect.
+
+    Idempotent by construction: record_payment never creates a second Payment
+    row for a reference it has already recorded (a replayed callback, or a
+    verify call that lost a race with the webhook, both land on the same
+    row), and activate_from_charge only ever runs while the subscription is
+    still INCOMPLETE — so a subscription the webhook already activated is
+    left exactly as it is, not re-activated or re-invoiced.
+    """
+
+    permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
+
+    def get(self, request: Request, slug: str) -> Response:
+        organization = get_organization(request)
+        reference = request.query_params.get("reference", "")
+        payment = Payment.objects.filter(
+            organization=organization, provider_reference=reference
+        ).first()
+        if payment is None:
+            raise NotFound("Payment not found.")
+
+        now = timezone.now()
+        gateway = get_payment_gateway()
+        result = gateway.verify_transaction(reference=reference)
+
+        if not result.success:
+            payments_services.record_payment(
+                organization=organization,
+                subscription=payment.subscription,
+                amount=payment.amount,
+                currency=payment.currency,
+                purpose=payment.purpose,
+                provider_reference=reference,
+                status=Payment.Status.FAILED,
+                failure_reason=result.failure_reason,
+                now=now,
+            )
+            return Response(VerifyResultSerializer({"status": Payment.Status.FAILED}).data)
+
+        payments_services.save_authorization(organization=organization, result=result, now=now)
+        payment = payments_services.record_payment(
+            organization=organization,
+            subscription=payment.subscription,
+            amount=payment.amount,
+            currency=payment.currency,
+            purpose=payment.purpose,
+            provider_reference=reference,
+            status=Payment.Status.SUCCESS,
+            now=now,
+        )
+
+        subscription = payment.subscription
+        if subscription is not None and subscription.status == Subscription.Status.INCOMPLETE:
+            subscription = billing_services.activate_from_charge(subscription=subscription, now=now)
+            payments_services.create_invoice(
+                organization=organization,
+                subscription=subscription,
+                payment=payment,
+                period_start=subscription.current_period_start,
+                period_end=subscription.current_period_end,
+                line_items=[{"description": subscription.plan.name, "amount": payment.amount}],
+                now=now,
+            )
+            QueuedEmailSender().send(
+                to=_caller(request).email,
+                subject="Payment received",
+                body=f"Your payment for {subscription.plan.name} was successful.",
+            )
+
+        status_label = subscription.status if subscription is not None else Payment.Status.SUCCESS
+        return Response(VerifyResultSerializer({"status": status_label}).data)
+
+
+class ChangePlanView(CsrfProtectedAPIView):
+    """Switch the org's plan, collecting a prorated upgrade charge if one is owed.
+
+    change_plan decides whether the switch is an immediate prorated upgrade or
+    a scheduled downgrade and, for an upgrade, returns the charge in integer
+    minor units; this view only collects it, against the org's saved default
+    payment method, and never computes it itself.
+    """
+
+    permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
+
+    def post(self, request: Request, slug: str) -> Response:
+        organization = get_organization(request)
+        form = ChangePlanSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        new_plan = _plan_by_slug(form.validated_data["plan_slug"])
+        now = timezone.now()
+
+        subscription = billing_services.current_subscription(organization=organization)
+        if subscription is None:
+            raise NoActiveSubscriptionError
+
+        try:
+            subscription, charge = billing_services.change_plan(
+                subscription=subscription, new_plan=new_plan, now=now
+            )
+        except billing_errors.SamePlan as exc:
+            raise SamePlanError from exc
+
+        if charge > 0:
+            method = payments_services.default_payment_method(organization=organization)
+            if method is None:
+                raise NoPaymentMethodError
+
+            gateway = get_payment_gateway()
+            reference = f"chg_{subscription.pk}_{secrets.token_urlsafe(12)}"
+            result = gateway.charge_authorization(
+                amount=charge,
+                currency=new_plan.currency,
+                email=_caller(request).email,
+                authorization_code=method.authorization_code,
+                reference=reference,
+            )
+            payments_services.record_payment(
+                organization=organization,
+                subscription=subscription,
+                amount=charge,
+                currency=new_plan.currency,
+                purpose=Payment.Purpose.PLAN_CHANGE,
+                provider_reference=reference,
+                status=Payment.Status.SUCCESS if result.success else Payment.Status.FAILED,
+                failure_reason=result.failure_reason,
+                now=now,
+            )
+
+        return Response(SubscriptionSerializer(_subscription_payload(subscription)).data)
+
+
+class CancelView(CsrfProtectedAPIView):
+    permission_classes = [HasOrgPermission(access_catalogue.BILLING_MANAGE)]
+
+    def post(self, request: Request, slug: str) -> Response:
+        organization = get_organization(request)
+        form = CancelSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        now = timezone.now()
+
+        subscription = billing_services.current_subscription(organization=organization)
+        if subscription is None:
+            raise NoActiveSubscriptionError
+
+        subscription = billing_services.cancel(
+            subscription=subscription,
+            now=now,
+            at_period_end=form.validated_data["at_period_end"],
+        )
+        return Response(SubscriptionSerializer(_subscription_payload(subscription)).data)

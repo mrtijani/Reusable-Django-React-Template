@@ -87,3 +87,26 @@ class InvoiceSerializer(serializers.Serializer):
     period_end = serializers.DateTimeField(allow_null=True)
     line_items = serializers.ListField()
     issued_at = serializers.DateTimeField()
+
+
+class CheckoutSerializer(serializers.Serializer):
+    """POST checkout/ — the client names a plan; it never names an amount."""
+
+    plan_slug = serializers.SlugField()
+
+
+class CheckoutResponseSerializer(serializers.Serializer):
+    authorization_url = serializers.CharField()
+    reference = serializers.CharField()
+
+
+class ChangePlanSerializer(serializers.Serializer):
+    plan_slug = serializers.SlugField()
+
+
+class CancelSerializer(serializers.Serializer):
+    at_period_end = serializers.BooleanField(required=False, default=False)
+
+
+class VerifyResultSerializer(serializers.Serializer):
+    status = serializers.CharField()
