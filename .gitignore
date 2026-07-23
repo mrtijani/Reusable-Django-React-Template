@@ -41,5 +41,8 @@ Thumbs.db
 .pnpm-store/
 
 # Generated OpenAPI schema JSON (transient build artifact — regenerate with
-# scripts/gen-frontend-types.sh; frontend/src/api/schema.d.ts is the committed output)
+# scripts/gen-frontend-types.sh; frontend/src/api/schema.d.ts is the committed output).
+# backend/schema.json is where `manage.py spectacular` lands on the host, since
+# backend/ is bind-mounted into the container at /app.
 frontend/schema.json
+backend/schema.json
