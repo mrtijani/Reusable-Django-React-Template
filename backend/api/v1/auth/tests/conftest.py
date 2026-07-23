@@ -7,6 +7,7 @@ themselves are proven in domains/accounts/tests/.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Iterator
 from typing import Any, cast
 from unittest import mock
@@ -20,6 +21,8 @@ from config.celery import app as celery_app
 from integrations.email.queued import _SEND_EMAIL_TASK_NAME
 
 User = get_user_model()
+
+T0 = dt.datetime(2026, 1, 1, 12, 0, tzinfo=dt.UTC)
 
 
 @pytest.fixture(autouse=True)

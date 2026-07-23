@@ -16,8 +16,11 @@ Part A (Tasks 1-9, backend identity core) is complete. Tasks 10-14 (organization
 models, the permission catalogue, organization creation with the last-owner rule,
 invitations/role CRUD, and the org-scoped HTTP surface with `HasOrgPermission`) are
 complete. Task 15 (registration creates an organization, and pending invitations
-convert on registration) is complete. Next: Task 15a — extend `/api/v1/auth/me/`
-with organization context, per `.superpowers/sdd/task-15-brief.md`.
+convert on registration) is complete. Task 15a (`/api/v1/auth/me/` now carries
+organization context — memberships, active organization, resolved permissions) is
+complete. This closes Part B (backend identity and access). Next: Task 16, the
+start of Part C — the React frontend (`AuthProvider`, `usePermission`, protected
+routes, the organization switcher) hydrating from this endpoint.
 
 ## Completed
 
@@ -387,6 +390,44 @@ with organization context, per `.superpowers/sdd/task-15-brief.md`.
   conversion-lock proof). Full gate (`bash scripts/test.sh`) re-run clean. See
   `.superpowers/sdd/task-15-report.md`, "Fix: review findings," for full detail.
 
+- Task 15a: Extended `GET /api/v1/auth/me/` to carry organization context, so
+  Part C's frontend (`AuthProvider`, `usePermission`, the organization switcher)
+  has a single endpoint to hydrate from. `user_payload` (`api/v1/auth/serializers.py`)
+  gained `organization` and `permissions` keyword parameters and now returns
+  `{"id", "email", "is_verified", "date_joined", "memberships": [...],
+  "active_organization": {...} | null, "permissions": [...]}`. `memberships` lists
+  only `ACTIVE` memberships (ordered by organization name) — an `INVITED` row is
+  not membership, mirroring `is_active_member`/`resolve_permissions`, and does not
+  appear, is not selectable as the active organization, and contributes no
+  permissions. `MeView` takes `?organization=<slug>` as a *query parameter*, not a
+  path segment, because `/auth/me/` is the session itself, not an org-scoped
+  resource (spec Amendments 2 and 3) — the switcher rescopes `permissions` without
+  a second endpoint. Omitting it falls back to the caller's first ACTIVE
+  membership (alphabetical by organization name). Requesting an organization the
+  caller does not belong to is a 404, byte-identical to a non-existent slug,
+  matching `HasOrgPermission` (Task 14) — a 403 would confirm the organization
+  exists. A user with no ACTIVE membership gets `memberships: []`,
+  `active_organization: null`, `permissions: []`, not an error. The returned
+  `permissions` list is documented in `user_payload`'s docstring as a UX
+  convenience only: every org-scoped endpoint independently re-derives
+  permissions through `HasOrgPermission`, so nothing is trusted because it
+  appeared in this payload — the one place a generated product's frontend is
+  most likely to cross that line. The org lookup (`_active_membership` in
+  `api/v1/auth/views.py`) lives in `api/`, not in `domains/accounts` — identity
+  still knows nothing about tenancy, confirmed by
+  `backend/tests/test_architecture.py` continuing to pass unchanged.
+  Confirmed the INVITED-exclusion test is load-bearing, not passing for the wrong
+  reason: temporarily broadened the `memberships` queryset in `user_payload` to
+  include `Membership.Status.INVITED` alongside `ACTIVE`, re-ran
+  `test_an_invited_membership_is_not_active`, and observed it fail
+  (`AssertionError: an unaccepted invitation is not membership`, with the invited
+  Acme membership present in the body) before reverting the change. Backend suite
+  is now 284 tests (278 plus 6 new — one per scenario in the brief: active
+  memberships listed, permissions resolved for an Owner, `?organization=` rescoping
+  between two orgs, a foreign slug returning 404, no-membership nulls, and the
+  INVITED-exclusion proof). Full gate (`bash scripts/test.sh`) re-run clean. See
+  `.superpowers/sdd/task-15a-report.md`.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -448,7 +489,8 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 278 tests (276 plus 2 added fixing Task 15's review findings — the
+backend suite is at 284 tests (278 plus 6 added in Task 15a — see "Completed" above).
+The 278 figure was 276 plus 2 added fixing Task 15's review findings — the
 email-not-queued-on-rollback proof in `api/v1/tests/test_registration_creates_org.py`
 and the conversion-locks-for-update proof in
 `domains/organizations/tests/test_conversion.py`). The 276 figure was 262 plus 14 added

@@ -13,6 +13,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
+from domains.organizations.models import Membership
+
 
 def _validate_password_strength(value: str) -> None:
     """Returns None, not the value: DRF field validators are called for their
@@ -60,15 +62,35 @@ class ResetPasswordSerializer(serializers.Serializer):
     new_password = serializers.CharField(write_only=True, validators=[_validate_password_strength])
 
 
-def user_payload(user: Any) -> dict[str, Any]:
-    """Serialise a domain User for the wire."""
-    return dict(
-        UserSerializer(
-            {
-                "id": user.pk,
-                "email": user.email,
-                "is_verified": user.is_verified,
-                "date_joined": user.date_joined,
-            }
-        ).data
+def user_payload(
+    user: Any, *, organization: Any = None, permissions: frozenset[str] | None = None
+) -> dict[str, Any]:
+    """Serialise a domain User, plus the organization context of this session.
+
+    The permissions list is a UX convenience for hiding controls. Every
+    org-scoped endpoint independently re-derives permissions through
+    HasOrgPermission — nothing is trusted because it appeared in this payload.
+    """
+    memberships = (
+        Membership.objects.filter(user=user, status=Membership.Status.ACTIVE)
+        .select_related("organization", "role")
+        .order_by("organization__name")
     )
+    return {
+        "id": user.pk,
+        "email": user.email,
+        "is_verified": user.is_verified,
+        "date_joined": user.date_joined,
+        "memberships": [
+            {
+                "slug": m.organization.slug,
+                "name": m.organization.name,
+                "role": m.role.name,
+            }
+            for m in memberships
+        ],
+        "active_organization": (
+            None if organization is None else {"slug": organization.slug, "name": organization.name}
+        ),
+        "permissions": sorted(permissions or frozenset()),
+    }

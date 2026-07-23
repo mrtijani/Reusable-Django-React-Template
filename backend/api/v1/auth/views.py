@@ -9,13 +9,14 @@ domains/accounts/services.py and is unit-tested there with fakes.
 from __future__ import annotations
 
 import logging
-from typing import cast
+from typing import Any, cast
 
 from django.conf import settings
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -24,6 +25,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from domains.access.services import resolve_permissions
 from domains.accounts import services
 from domains.accounts.errors import (
     EmailAlreadyRegistered,
@@ -32,6 +34,7 @@ from domains.accounts.errors import (
     InvalidToken,
 )
 from domains.accounts.models import User
+from domains.organizations.models import Membership
 from integrations.email.queued import QueuedEmailSender
 
 from ..csrf import CsrfProtectedAPIView
@@ -219,12 +222,48 @@ class RefreshView(CsrfProtectedAPIView):
 
 
 class MeView(APIView):
-    """The current user. Safe method only, so no CSRF token is required."""
+    """The current session: the user, their organizations, and what they may do.
+
+    Safe method only, so no CSRF token is required.
+    """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:
-        return Response(user_payload(request.user))
+        slug = request.query_params.get("organization")
+        membership = _active_membership(request.user, slug)
+
+        if membership is None:
+            return Response(user_payload(request.user))
+
+        permissions = resolve_permissions(user=request.user, organization=membership.organization)
+        return Response(
+            user_payload(
+                request.user,
+                organization=membership.organization,
+                permissions=permissions,
+            )
+        )
+
+
+def _active_membership(user: Any, slug: str | None) -> Any:
+    """The membership this session is scoped to, or None.
+
+    An explicitly requested organization the user does not belong to is a 404
+    rather than a 403, matching HasOrgPermission: a 403 would confirm the
+    organization exists.
+    """
+    memberships = Membership.objects.filter(
+        user=user, status=Membership.Status.ACTIVE
+    ).select_related("organization")
+
+    if slug is None:
+        return memberships.order_by("organization__name").first()
+
+    membership = memberships.filter(organization__slug=slug).first()
+    if membership is None:
+        raise NotFound("No such organization.")
+    return membership
 
 
 class ChangePasswordView(CsrfProtectedAPIView):
