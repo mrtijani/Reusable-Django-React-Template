@@ -4,6 +4,8 @@ import datetime as dt
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from domains.accounts.models import User as DomainUser
 from domains.accounts.tests.conftest import FakeEmailSender
@@ -98,3 +100,32 @@ def test_conversion_is_idempotent(org: Organization, owner: DomainUser) -> None:
 
 def test_a_default_organization_name_is_derived_from_the_address() -> None:
     assert services.default_organization_name("ada@example.com") == "ada's organization"
+
+
+def test_convert_pending_invitations_locks_the_rows_for_update(
+    org: Organization, owner: DomainUser
+) -> None:
+    """convert_pending_invitations() must guard its read-check-write with FOR UPDATE.
+
+    Every other single-use/race-sensitive path in this module (accept_invitation,
+    invite_member's supersede, the last-owner check) locks the rows it is about
+    to mutate; this one was left reading with a plain filter(). Without the
+    lock, an invite_member call superseding this same address's pending
+    invitation (an admin revoking/reinviting mid-registration) could race this
+    read-then-write. As with test_accept_invitation_locks_the_row_for_update, a
+    true concurrency race isn't reproducible with Django's single-threaded test
+    client, so this asserts the checkable proxy: the lookup query is a locking
+    read.
+    """
+    _invite(org, owner)
+    user = User.objects.create_user(email="invitee@example.com", password="pw-12345")
+
+    with CaptureQueriesContext(connection) as ctx:
+        services.convert_pending_invitations(user=user, now=T0)
+
+    lookup_queries = [q["sql"] for q in ctx.captured_queries if "accepted_at" in q["sql"]]
+    assert lookup_queries, "expected convert_pending_invitations() to query on accepted_at"
+    assert any("FOR UPDATE" in sql.upper() for sql in lookup_queries), (
+        "convert_pending_invitations() must select invitation rows FOR UPDATE to make "
+        "the read-check-write atomic under concurrency"
+    )

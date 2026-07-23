@@ -1,19 +1,37 @@
 """Registration's tenancy side effects, asserted at the layer that composes them."""
 
 import datetime as dt
+from collections.abc import Iterator
+from typing import cast
+from unittest import mock
 
 import pytest
 from django.contrib.auth import get_user_model
 from rest_framework.response import Response
 from rest_framework.test import APIClient
 
+from config.celery import app as celery_app
 from domains.accounts.tests.conftest import FakeEmailSender
 from domains.organizations import services
 from domains.organizations.models import Invitation, Membership, Organization
+from integrations.email.queued import _SEND_EMAIL_TASK_NAME
 
 pytestmark = pytest.mark.django_db
 
 User = get_user_model()
+
+
+@pytest.fixture
+def outbox() -> Iterator[mock.MagicMock]:
+    """Intercept the Celery enqueue so tests can see whether it was ever called.
+
+    Same pattern as api/v1/auth/tests/conftest.py: QueuedEmailSender resolves the
+    task from Celery's registry by name at call time, so the registry entry is
+    what has to be swapped, not a module-level symbol.
+    """
+    with mock.patch.dict(celery_app.tasks, {_SEND_EMAIL_TASK_NAME: mock.MagicMock()}):
+        yield cast(mock.MagicMock, celery_app.tasks[_SEND_EMAIL_TASK_NAME])
+
 
 # Invitations created here must still be live when the registration endpoint
 # below calls it with the real clock (django.utils.timezone.now()), so this is
@@ -91,6 +109,32 @@ def test_a_failure_creating_the_organization_rolls_back_the_new_user(
 
     assert not User.objects.filter(email="rollback@example.com").exists()
     assert Organization.objects.count() == 0
+
+
+def test_a_failure_creating_the_organization_queues_no_verification_email(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch, outbox: mock.MagicMock
+) -> None:
+    """A rolled-back registration must not have already queued a verification email.
+
+    register_user calls send_email.send() while this module's outer
+    transaction.atomic() is still open. With QueuedEmailSender that call is an
+    immediate Celery broker publish (Task.delay()), not something Django defers
+    on commit by itself — so without deferring the send, this failure would
+    already have queued (and a worker could already have run) a "confirm your
+    email" task pointing at a verification token for a user this rollback is
+    about to delete.
+    """
+    from api.v1.auth import registration as registration_module
+
+    def _boom(*args: object, **kwargs: object) -> Organization:
+        raise RuntimeError("simulated organization-creation failure")
+
+    monkeypatch.setattr(registration_module.org_services, "create_organization", _boom)
+
+    with pytest.raises(RuntimeError):
+        _register(client, email="no-email-on-rollback@example.com")
+
+    outbox.delay.assert_not_called()
 
 
 def test_registering_with_a_pending_invitation_joins_that_organization(

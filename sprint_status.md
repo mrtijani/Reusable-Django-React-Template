@@ -339,6 +339,54 @@ with organization context, per `.superpowers/sdd/task-15-brief.md`.
   now 276 tests (262 plus 14 — 7 conversion, 7 registration including the
   atomicity test). See `.superpowers/sdd/task-15-report.md`.
 
+- Task 15 review fixes: (1) `register_with_organization`'s outer `transaction.atomic()`
+  wrapped `register_user`, which calls `send_email.send()` synchronously — with the
+  real `QueuedEmailSender` that is an immediate `task.delay()` broker publish, not
+  something Django defers on commit by itself. A rolled-back registration (organization
+  creation failing after the user was created) could therefore already have queued —
+  or a worker already have run — a "confirm your email" task for a user the rollback
+  was about to delete. Fixed by wrapping the injected `EmailSender` in a small
+  `_DeferUntilCommitEmailSender` defined in `api/v1/auth/registration.py` (the delivery
+  layer that owns the atomic block, not the domain) whose `send()` registers
+  `transaction.on_commit(...)` instead of calling straight through; the callback is
+  discarded on rollback and fires only after a real commit. Proven with
+  `test_a_failure_creating_the_organization_queues_no_verification_email`, confirmed to
+  fail (email queued despite rollback) before the fix and pass after. Fixing this
+  surfaced that two existing tests
+  (`test_register_queues_the_verification_email`, `test_verification_activates_the_account`
+  in `api/v1/auth/tests/test_auth_endpoints.py`) relied on the send happening inline
+  within the test's own wrapping transaction, which never commits under
+  `pytest.mark.django_db`; both now use pytest-django's
+  `django_capture_on_commit_callbacks(execute=True)` to run the deferred callback
+  without a real commit — no assertion in either test was weakened.
+  (2) `convert_pending_invitations` read `Invitation` rows with a plain `.filter()`
+  before mutating them, the one path in `domains/organizations/services.py` left
+  without the `select_for_update()` discipline `accept_invitation`, the invite-supersede
+  path, and the last-owner rule all already use — a concurrent `invite_member` supersede
+  racing an in-flight conversion for the same address was an unlocked TOCTOU gap of the
+  same shape fixed three times already. Added `_locked_pending_invitations`, the same
+  query locked with `select_for_update()`, and pointed `convert_pending_invitations` at
+  it instead of the (still separately available, still deliberately unlocked, now
+  documented as read-only) `pending_invitations` helper. Proven with
+  `test_convert_pending_invitations_locks_the_rows_for_update`, a `CaptureQueriesContext`
+  assertion mirroring `test_accept_invitation_locks_the_row_for_update`, confirmed to
+  fail without the lock.
+  (3) Documented, rather than changed, the accepted risk of converting invitations at
+  registration time (spec §5): registering with an invited address consumes that
+  invitation before anyone has proven control of the inbox, so an attacker who knows or
+  guesses an invited address can register with it first and attach its membership to an
+  account with a password of their choosing. Login stays gated behind email
+  verification, so there is no early *usable* access — but the invitation is already
+  consumed, and a real owner who later clicks the unsolicited verification link
+  activates the attacker's account. Recorded as a known, accepted Phase 2 decision and
+  explicit Phase 5 security-review item in `AGENTS.md`'s Authorization section,
+  alongside the existing Phase 1 health-endpoint exception, with a pointer comment at
+  the `convert_pending_invitations` call site in `api/v1/auth/registration.py`. No code
+  behaviour changed for this item.
+  Backend suite is now 278 tests (276 plus 2 — the email-deferral proof and the
+  conversion-lock proof). Full gate (`bash scripts/test.sh`) re-run clean. See
+  `.superpowers/sdd/task-15-report.md`, "Fix: review findings," for full detail.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -400,7 +448,11 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 276 tests (262 plus 14 added in Task 15 — 7 conversion tests in
+backend suite is at 278 tests (276 plus 2 added fixing Task 15's review findings — the
+email-not-queued-on-rollback proof in `api/v1/tests/test_registration_creates_org.py`
+and the conversion-locks-for-update proof in
+`domains/organizations/tests/test_conversion.py`). The 276 figure was 262 plus 14 added
+in Task 15 — 7 conversion tests in
 `domains/organizations/tests/test_conversion.py`, 7 registration tests in
 `api/v1/tests/test_registration_creates_org.py` including the deliberate-break
 atomicity proof). The 262 figure was 249 plus 13 added fixing Task 14's review findings — 4 for

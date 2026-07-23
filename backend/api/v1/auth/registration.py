@@ -40,6 +40,33 @@ class RegistrationResult:
     memberships: list[Membership]
 
 
+@dataclasses.dataclass(frozen=True)
+class _DeferUntilCommitEmailSender:
+    """Wraps an EmailSender so send() fires on transaction.on_commit, not inline.
+
+    accounts_services.register_user calls send_email.send() synchronously,
+    while this module's outer transaction.atomic() is still open. With the
+    real sender (QueuedEmailSender) that call is `task.delay()` — an immediate
+    publish to the Celery broker, not something Django defers on its own. If
+    organization creation then fails, the user row rolls back correctly, but
+    the "confirm your email" task may already be published — or already run —
+    referencing a verification token for a user that no longer exists.
+
+    `transaction.on_commit` is exactly the primitive for this: a callback
+    registered inside an atomic block is discarded if that transaction rolls
+    back, and runs only once it actually commits. Wrapping happens here, at
+    the delivery layer that owns the atomic block, rather than inside
+    domains.accounts.services.register_user — the domain has no reason to
+    know a transaction surrounds it, or whether the caller composing it needs
+    the send deferred at all.
+    """
+
+    wrapped: EmailSender
+
+    def send(self, *, to: str, subject: str, body: str) -> None:
+        transaction.on_commit(lambda: self.wrapped.send(to=to, subject=subject, body=body))
+
+
 @transaction.atomic
 def register_with_organization(
     *,
@@ -62,11 +89,16 @@ def register_with_organization(
     user = accounts_services.register_user(
         email=email,
         password=password,
-        send_email=send_email,
+        send_email=_DeferUntilCommitEmailSender(send_email),
         now=now,
         verification_url=verification_url,
     )
 
+    # Invitations convert here, at registration time, per spec §5 — not only on
+    # the invited link's own accept flow. This accepts a known, deliberate risk
+    # (invitation-squatting before inbox control is proven); see AGENTS.md's
+    # Authorization section for the accepted-risk note and the Phase 5
+    # security-review item. Do not "fix" this in isolation.
     memberships = org_services.convert_pending_invitations(user=user, now=now)
     if not memberships:
         organization = org_services.create_organization(

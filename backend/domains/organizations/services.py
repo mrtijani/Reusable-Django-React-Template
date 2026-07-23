@@ -567,13 +567,42 @@ def default_organization_name(email: str) -> str:
 
 
 def pending_invitations(*, email: str, now: dt.datetime) -> list[Invitation]:
-    """Every live invitation issued to this address."""
+    """Every live invitation issued to this address.
+
+    Read-only: this does not lock, and must not be used as the basis for a
+    mutation. convert_pending_invitations below has its own locked query for
+    that reason, rather than calling this one.
+    """
     return list(
         Invitation.objects.filter(
             email=_normalise_email(email),
             accepted_at__isnull=True,
             expires_at__gt=now,
         ).select_related("organization", "role")
+    )
+
+
+def _locked_pending_invitations(*, email: str, now: dt.datetime) -> list[Invitation]:
+    """Same rows as pending_invitations, locked for the caller that converts them.
+
+    convert_pending_invitations mutates every row this returns (accepted_at,
+    plus the Membership it upserts), so it needs the same select_for_update()
+    discipline as accept_invitation, _supersede_pending_invitations, and the
+    last-owner rule above — this was the one path in the module that had been
+    left unlocked. Without it, an invite_member call superseding one of these
+    same rows (an admin revoking/reinviting the address mid-registration)
+    could delete or replace an invitation between this read and this
+    function's write; two concurrent conversions for the same address could
+    likewise both read a row as still-pending and both act on it. The lock
+    makes the second transaction block until the first commits, then re-read
+    accepted_at as already set.
+    """
+    return list(
+        Invitation.objects.select_for_update().filter(
+            email=_normalise_email(email),
+            accepted_at__isnull=True,
+            expires_at__gt=now,
+        )
     )
 
 
@@ -593,7 +622,7 @@ def convert_pending_invitations(
     link.
     """
     memberships: list[Membership] = []
-    for invitation in pending_invitations(email=getattr(user, "email", ""), now=now):
+    for invitation in _locked_pending_invitations(email=getattr(user, "email", ""), now=now):
         membership, _ = Membership.objects.update_or_create(
             organization=invitation.organization,
             user=user,

@@ -25,9 +25,19 @@ def test_register_creates_the_account(client: APIClient, outbox: mock.MagicMock)
     assert response.json()["is_verified"] is False
 
 
-def test_register_queues_the_verification_email(client: APIClient, outbox: mock.MagicMock) -> None:
-    """Mail must leave the request path; a slow provider cannot stall signup."""
-    register(client)
+def test_register_queues_the_verification_email(
+    client: APIClient, outbox: mock.MagicMock, django_capture_on_commit_callbacks: Any
+) -> None:
+    """Mail must leave the request path; a slow provider cannot stall signup.
+
+    Registration defers the send to transaction.on_commit (see
+    api/v1/auth/registration.py) so a rolled-back registration can never have
+    already queued a verification email. django_capture_on_commit_callbacks
+    runs those deferred callbacks without needing a real commit, which a
+    single test transaction never performs.
+    """
+    with django_capture_on_commit_callbacks(execute=True):
+        register(client)
 
     assert outbox.delay.call_count == 1
     assert outbox.delay.call_args.kwargs["to"] == "new@example.com"
@@ -41,8 +51,11 @@ def test_register_refuses_a_duplicate_address(client: APIClient, outbox: mock.Ma
     assert response.json()["error"]["code"] == "email_already_registered"
 
 
-def test_verification_activates_the_account(client: APIClient, outbox: mock.MagicMock) -> None:
-    register(client)
+def test_verification_activates_the_account(
+    client: APIClient, outbox: mock.MagicMock, django_capture_on_commit_callbacks: Any
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        register(client)
     token = link_token(outbox, settings.EMAIL_VERIFICATION_URL)
 
     response = client.post("/api/v1/auth/verify-email/", {"token": token}, format="json")

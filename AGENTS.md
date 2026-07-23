@@ -117,6 +117,23 @@ Celery) unauthenticated. This was a deliberate Phase 1 decision, not an oversigh
 an explicit item for the Phase 5 security review. Do not "fix" it in isolation without
 checking whether Phase 5 has already addressed it in `sprint_history.md`.
 
+**Known Phase 2 exception:** registration converts every pending invitation for the
+registrant's address (`backend/domains/organizations/services.py::convert_pending_invitations`,
+called from `backend/api/v1/auth/registration.py`) before that address's ownership is
+proven — per spec §5, invitations convert "on registration," not only via the invited
+link's own accept flow. This is a deliberate Phase 2 decision, not an oversight, and it
+accepts a known risk: typing an invited address into the registration form consumes that
+invitation immediately, before anyone has clicked the emailed link or proven inbox
+control. An attacker who knows or guesses an invited address can register with it first,
+consuming the invite and attaching its membership to an account with a password the
+attacker chose. What IS gated is login — the account stays inactive and cannot
+authenticate until the verification email is confirmed, so there is no early *usable*
+access. What is NOT gated is the invitation's consumption: if the real owner later clicks
+the unsolicited verification link anyway, the account activates with the attacker's
+password and the org membership already attached. This is an explicit item for the
+Phase 5 security review. Do not "fix" it in isolation without checking whether Phase 5
+has already addressed it in `sprint_history.md`.
+
 ### Background processing
 
 Celery task bodies are thin wrappers that call into `domains/`. Task failures must be
