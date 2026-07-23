@@ -10,6 +10,8 @@ from __future__ import annotations
 from django.db import models
 from django.utils import timezone
 
+from domains.organizations.models import Organization  # domain->domain import, allowed
+
 
 class Plan(models.Model):
     """A sellable unit: a tier at one billing interval and price (minor units)."""
@@ -58,3 +60,70 @@ class PlanEntitlement(models.Model):
 
     def __str__(self) -> str:
         return f"{self.plan.slug}:{self.key}={self.value}"
+
+
+class Subscription(models.Model):
+    """An organization's relationship to a plan over time."""
+
+    class Status(models.TextChoices):
+        INCOMPLETE = "incomplete", "Incomplete"
+        TRIALING = "trialing", "Trialing"
+        ACTIVE = "active", "Active"
+        PAST_DUE = "past_due", "Past due"
+        CANCELED = "canceled", "Canceled"
+        EXPIRED = "expired", "Expired"
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="subscriptions"
+    )
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="subscriptions")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.INCOMPLETE)
+    current_period_start = models.DateTimeField(null=True, blank=True)
+    current_period_end = models.DateTimeField(null=True, blank=True)
+    trial_end = models.DateTimeField(null=True, blank=True)
+    cancel_at_period_end = models.BooleanField(default=False)
+    canceled_at = models.DateTimeField(null=True, blank=True)
+    grace_until = models.DateTimeField(null=True, blank=True)
+    # SET_NULL, not CASCADE/PROTECT: a scheduled downgrade to a plan that is
+    # later deleted must not block the deletion or take the subscription with it.
+    pending_plan = models.ForeignKey(
+        Plan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pending_subscriptions",
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            # Partial: only non-terminal subscriptions collide, so an org may
+            # freely accumulate canceled/expired history alongside one live one.
+            models.UniqueConstraint(
+                fields=["organization"],
+                condition=models.Q(status__in=["incomplete", "trialing", "active", "past_due"]),
+                name="uniq_active_subscription_per_org",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.organization.slug}:{self.plan.slug}:{self.status}"
+
+
+NON_TERMINAL_STATUSES = frozenset(
+    {
+        Subscription.Status.INCOMPLETE,
+        Subscription.Status.TRIALING,
+        Subscription.Status.ACTIVE,
+        Subscription.Status.PAST_DUE,
+    }
+)
+ACCESS_STATUSES = frozenset(
+    {
+        Subscription.Status.TRIALING,
+        Subscription.Status.ACTIVE,
+        Subscription.Status.PAST_DUE,
+    }
+)
