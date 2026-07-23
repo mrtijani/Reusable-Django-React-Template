@@ -39,3 +39,7 @@ Thumbs.db
 
 # pnpm local store (created by --store-dir; never commit)
 .pnpm-store/
+
+# Generated OpenAPI schema JSON (transient build artifact — regenerate with
+# scripts/gen-frontend-types.sh; frontend/src/api/schema.d.ts is the committed output)
+frontend/schema.json

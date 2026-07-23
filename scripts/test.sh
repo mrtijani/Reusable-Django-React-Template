@@ -52,6 +52,18 @@ docker compose exec -T backend mypy .
 echo "==> backend: pytest (includes architecture contracts)"
 docker compose exec -T backend pytest -v
 
+echo "==> frontend: OpenAPI type drift check"
+# Regenerates frontend/src/api/schema.d.ts from the backend's live OpenAPI schema and
+# fails if the committed file is stale — the generated types must always match the
+# backend that produced them (see scripts/gen-frontend-types.sh).
+bash "$(dirname "$0")/gen-frontend-types.sh"
+git diff --exit-code frontend/src/api/schema.d.ts || {
+    echo "error: frontend/src/api/schema.d.ts is stale. Regenerate it with" >&2
+    echo "  scripts/gen-frontend-types.sh (or .ps1) and commit the result." >&2
+    exit 1
+}
+echo "  frontend/src/api/schema.d.ts is up to date."
+
 echo "==> frontend: typecheck"
 docker compose exec -T frontend pnpm typecheck
 
