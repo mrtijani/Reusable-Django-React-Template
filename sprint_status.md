@@ -23,8 +23,11 @@ complete. This closes Part B (backend identity and access). Task 16 (the API cli
 complete. Task 17 (`AuthProvider`, `<ProtectedRoute>`, and `usePermission`, hydrating
 session state from `/auth/me/` via that client) is complete. Task 18 (the login,
 register, verify-email, forgot-password, and reset-password screens, wired into
-routing at the app root) is complete. Next: Task 19 — the organization screens
-(switcher, members, roles).
+routing at the app root) is complete. Task 19 (the organization switcher, member
+list with invite and role assignment, and role editor rendering the permission
+catalogue as checkboxes, mounted at `/orgs`, `/orgs/:slug/members`, and
+`/orgs/:slug/roles`) is complete. Next: Task 20 — see `.superpowers/sdd/` for its
+brief.
 
 ## Completed
 
@@ -642,6 +645,62 @@ routing at the app root) is complete. Next: Task 19 — the organization screens
   `App.test.tsx`'s existing 4 cases reframed onto `HomePage` with one added
   `signed-in-as` assertion). See `.superpowers/sdd/task-18-report.md`.
 
+- Task 19: Added `frontend/src/pages/orgs/` — `OrganizationSwitcher`,
+  `MemberListPage`, `RoleEditorPage` — and `frontend/src/api/orgs.ts`
+  (`listMembers`, `inviteMember`, `removeMember`, `assignRole`, `listRoles`,
+  `createRole`, `setRolePermissions`, `fetchPermissionCatalogue`), mounted at
+  `/orgs`, `/orgs/:slug/members`, `/orgs/:slug/roles`. Every gated control
+  (`usePermission('org.members.invite')`, `'org.roles.manage'`,
+  `'org.members.remove'`) carries the same comment as Task 17/18: this is a
+  UX affordance, never the security control — `HasOrgPermission` (Task 14)
+  independently re-derives and enforces every one of these on the backend.
+  Role assignment is gated on `org.roles.manage`, not a members-specific
+  permission, matching `MemberRoleView`'s own reasoning (deciding what a role
+  means and deciding who holds it are the same power). System roles
+  (`is_system: true`) disable every permission checkbox and the save button
+  in the role editor, so the UI never offers an action the backend would
+  reject with `SystemRoleImmutable`. After invite / role assignment / role
+  save, the relevant list is re-fetched from the server rather than updated
+  optimistically.
+  Deviations from the brief (contract corrections, verified against
+  `backend/api/v1/orgs/{urls,views,serializers}.py` before coding, per this
+  task's explicit instruction that the brief's frontend contracts had been
+  stale three times already in Tasks 17-18): (1) Member rows are keyed by
+  `user_id`, not a separate membership `id` — `MemberSerializer` has no `id`
+  field, and `MemberRemoveView`/`MemberRoleView` take `<int:user_id>` in the
+  URL, not a membership id. `MemberRow.user_id` and every member-scoped call
+  use that field throughout. (2) Assigning a role (`MemberRoleView.put`) and
+  saving a role's permissions (`RoleDetailView.put`) are both HTTP PUT
+  handlers with no `patch` method defined on either view — sending PATCH
+  would 405. The client (`frontend/src/api/client.ts`) had no `put` method
+  (`get`/`post`/`patch`/`del` only, from Task 16); added `api.put`, and
+  `orgs.ts::assignRole`/`setRolePermissions` call it. (3) The permission
+  catalogue (`PermissionCatalogueView`, via `PermissionSerializer`) returns
+  `{"permissions": [{"permission": ..., "label": ...}]}`, not
+  `{"code": ..., "description": ...}` as the brief assumed — `orgs.ts`'s
+  `PermissionDescriptor` and the role editor's checkbox labels use
+  `permission`/`label`. (4) `MeResponse`/`Membership` (Task 17's real,
+  already-shipped shape) is flat with `active_organization` as
+  `{slug, name} | null` and `membership.role` as a plain string — the
+  brief's test fixtures and `OrganizationSwitcher` assumed the stale nested
+  shape corrected in Task 17 (`{user: {...}}`, `role: {id, name}`,
+  membership `status`). The switcher and both test files were written
+  against the real, already-corrected contract instead.
+  A lint-driven restructure, matching the Task 17/18 precedent: both pages'
+  mount effects call a module-level fetch-only helper
+  (`fetchMemberData`/`fetchRoleData`, no `setState` inside) and apply the
+  result inline in the effect's `.then`/`.catch`, rather than calling a
+  `useCallback`-wrapped loader that itself calls `setState` — the latter
+  trips `eslint-plugin-react-hooks`'s `set-state-in-effect` rule. The same
+  fetch-only helper is reused by a `refresh()` used after invite/assign/
+  remove/save/create, which run from event handlers, not an effect, so no
+  such rule applies there.
+  `HomePage` gained a `/orgs` link (Task 18 had omitted it since the route
+  didn't exist yet).
+  Frontend suite is now 50 tests (41 carried over from Task 18 unchanged,
+  plus 9 new: 5 `MemberListPage.test.tsx`, 4 `RoleEditorPage.test.tsx`). See
+  `.superpowers/sdd/task-19-report.md`.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -703,8 +762,11 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-frontend suite is at 25 tests (16 plus 9 added in Task 17 — 6 in
-`src/auth/AuthProvider.test.tsx`, 3 in `src/auth/ProtectedRoute.test.tsx`). The
+frontend suite is at 50 tests (41 plus 9 added in Task 19 — 5 in
+`src/pages/orgs/MemberListPage.test.tsx`, 4 in
+`src/pages/orgs/RoleEditorPage.test.tsx`). The 41 figure was 25 plus 16 added in
+Task 18. The 25 figure was 16 plus 9 added in Task 17 — 6 in
+`src/auth/AuthProvider.test.tsx`, 3 in `src/auth/ProtectedRoute.test.tsx`. The
 backend suite is at 285 tests (284 plus 1 added fixing Task 15a's review findings — see
 "Completed" above). The 284 figure was 278 plus 6 added in Task 15a.
 The 278 figure was 276 plus 2 added fixing Task 15's review findings — the
