@@ -19,6 +19,147 @@ Each entry uses this structure:
 
 <!-- Entries begin below. Phase 1's entry is added when Phase 1 closes (Task 16). -->
 
+## Phase 3 — Billing
+
+**Dates:** 2026-07-23 to 2026-07-24
+
+### Scope completed
+
+Two new domains — `billing` (`Plan`/`PlanEntitlement`, `Subscription` with a one-active-
+per-org partial unique constraint, the entitlement catalogue and `resolve_entitlement`
+free-tier fallback, and the full state machine: checkout, trial, activation, renewal,
+grace, expiry, cancel, prorated plan change) and `payments` (`Payment`, `PaymentMethod`,
+`Invoice`, `WebhookEvent`, all idempotent by provider reference / event id) — plus the
+`integrations/paystack/` provider boundary (`PaymentGateway` protocol, a real Paystack
+adapter behind `httpx`, a no-network `StubGateway` for dev/tests, and HMAC-SHA512 webhook
+signing/verification). `billing.view`/`billing.manage` permissions with a data migration
+backfilling existing organizations. Eight API endpoints (public plan catalogue; org-scoped
+subscription/payments/invoices/checkout/verify/change/cancel; the flat, signature-verified
+Paystack webhook). Four Celery tasks (renew, end-trials, expire, reconcile) on the beat
+schedule, with transactional emails at each state-changing event. Frontend: OpenAPI-
+generated types (replacing Phase 2's hand-written contracts), a React billing page
+(subscribe/change/cancel, payment history, invoices), a checkout-return page, and an Astro
+pricing page rendering the live plan catalogue. Closed out with a worker/beat env-delivery
+guard, a `emit_paystack_webhook` DEBUG-only management command mirroring
+`issue_verification_token`'s pattern, and a Playwright e2e that drives checkout from the
+real billing page and replays a genuinely HMAC-signed webhook against the running stack.
+431 backend tests; the warm-stack full gate is green (`All checks passed.`), including all
+three Playwright specs (health, identity, billing).
+
+### Decisions made
+
+- **Org-scoped billing routes live under `/api/v1/orgs/<slug>/billing/...`**, not the spec's
+  flat `/billing/subscription/` sketch, reusing `HasOrgPermission` + `get_organization` and
+  inheriting 404-not-403 no-enumeration for free. The public plan catalogue and the webhook
+  stay flat — neither has an organization in scope at request time.
+- **The amount charged is always server-computed from the `Plan`** (or
+  `BILLING_CARD_AUTH_AMOUNT` for a trial's card-auth hold), never taken from the request
+  body; the client sends only a plan slug.
+- **Two separate idempotency guards compose, deliberately not merged:**
+  `payments.services.finalize_payment` is idempotent on `provider_reference` (a PENDING row
+  transitions to terminal exactly once); `billing.services.activate_from_charge` is guarded
+  separately by the subscription's own INCOMPLETE-only check. Verify and the webhook both
+  call the same two guarded calls, so whichever arrives second — of two genuinely redundant
+  delivery paths Paystack itself provides — is a no-op at both layers, not just one.
+- **A malformed/garbage `metadata.subscription_id` resolves to `None`, never raises** —
+  webhook metadata is attacker-influenced and must not be allowed to crash request handling
+  before the delivery is durably recorded.
+- **`trial_days=0` is the deliberate seam a non-trial e2e (or real free-tier launch) takes**:
+  `start_checkout` puts a zero-trial plan straight into `INCOMPLETE`, charging the full
+  amount immediately — the same path a signed `charge.success` webhook activates.
+
+### Problems encountered
+
+- **A WSL2 bind-mount crash (`Errno 5`) took the backend down mid-sprint**, requiring a
+  Docker/WSL restart to recover; work resumed once the mount stabilized. The stack's
+  anonymous `/app/.venv` (and `/app/node_modules`) volumes for `celery-worker`,
+  `celery-beat`, and `frontend` were left stale afterward — pointing at a pre-crash image
+  missing `httpx` (worker/beat) and a partial `node_modules` (frontend) — and needed
+  `docker compose up -d --build --force-recreate --renew-anon-volumes` before Task 20's
+  gate could even start; recorded here since the standard `--build` alone silently reused
+  the stale anonymous volumes and did not surface it.
+- **`record_payment`/verify: a PENDING payment never transitioned** — the first cut of
+  `VerifyView` recorded a payment as PENDING at checkout but had no path that ever moved it
+  to SUCCESS/FAILED on verify, so a completed charge stayed PENDING forever. Fixed by
+  `finalize_payment` (a distinct create-or-transition service from `record_payment`,
+  create-or-return-only) and wiring verify to call it before `activate_from_charge`.
+- **`ChangePlanView` applied the plan switch before confirming the proration charge
+  succeeded** — an early cut called `change_plan` first and charged after, so a declined
+  card could leave an org upgraded on a bare 200. Fixed by charging first and only calling
+  `change_plan` once the charge result confirms success.
+- **The webhook crashed and silently dropped the delivery on a garbage
+  `metadata.subscription_id`** — `Subscription.objects.filter(pk=subscription_id)` raised
+  `ValueError`/`TypeError` for a non-numeric id, and because that happened before the
+  `WebhookEvent` row was recorded, the 500 gave Paystack nothing to distinguish from a
+  transient failure — a retry would hit the exact same crash. Fixed with a non-raising
+  `_resolve_subscription` resolver, covered by a parametrized test over `"abc"`, `""`, and
+  `None`.
+- **`reconcile` never activated a subscription whose webhook simply never arrived** — the
+  first cut only flipped stale PENDING payments to FAILED on timeout, silently leaving an
+  org that legitimately paid (Paystack's redirect never fired, and the webhook was lost)
+  stuck INCOMPLETE forever with no retriggering path. Fixed by having reconcile call the
+  gateway's `verify_transaction` for stale-but-not-yet-failed payments and activate on a
+  genuine success, proven by a test asserting the END state (`ACTIVE`), not just that the
+  task completed.
+- **Proration was missing an upper clamp** — the calculation could produce a charge larger
+  than the new plan's full price for an upgrade requested very early in the current period,
+  which is not a real-world proration outcome. Fixed by clamping the computed charge to the
+  new plan's amount.
+
+### Deferred work
+
+- Renewal/reconcile do not yet raise a distinct operator-facing alert on a genuinely failed
+  Paystack call to the gateway itself (network/5xx) versus a declined card — both currently
+  land the subscription in the same `past_due` grace path. Left for Phase 5's observability
+  work.
+- Invoice line items are a single flat entry (`{"description": plan.name, "amount": ...}`);
+  itemized proration credits/debits on a plan-change invoice are not broken out separately.
+- The Astro pricing page has no "select this plan" call-to-action wired to checkout yet — it
+  renders the catalogue and links to registration; picking a plan happens after sign-in on
+  the React billing page.
+
+### Technical debt
+
+- `emit_paystack_webhook` and `seed_demo_plan` are DEBUG-only management commands that exist
+  solely to make the webhook path and the plan catalogue reachable without a live Paystack
+  account in dev/CI — they are deliberately outside the product's real command surface and
+  should not be extended with more test-only affordances; a growing set of these is a sign a
+  proper test-fixtures/factory layer is overdue.
+- `WebhookEvent.payload` is stored as raw, unvalidated JSON; a schema-changing Paystack event
+  shape would not be caught until the handler that reads specific keys runs.
+- `PaymentMethod` supports exactly one default per organization; multiple saved cards or a
+  per-payment-method choice at charge time is not modeled.
+
+### Lessons learned
+
+- **Idempotent record-writing is necessary but not sufficient for idempotent state
+  transitions.** `record_payment`/`record_webhook_event` being idempotent did not, by
+  itself, make subscription activation idempotent — each state-changing call needed its own
+  already-terminal guard, and the bugs above are exactly the places one was missing.
+- **A background sweep task needs an end-state assertion, not a doesn't-crash assertion** —
+  `reconcile`'s original tests proved it ran without error while missing that it never
+  actually fixed the case it existed to fix.
+- **Stale anonymous volumes are a second, quieter failure mode after any Docker/WSL
+  disruption**, distinct from a container simply being down — `docker compose up -d --build`
+  reported success while replaying a pre-crash environment; `--renew-anon-volumes` is the
+  fix and should be reached for on any post-crash `ModuleNotFoundError`/`ENOENT` that a
+  normal rebuild doesn't explain.
+- **The env-delivery guard's value compounds**: extending it from backend-only to
+  backend+worker+beat this phase cost a few lines because it was already parameterized by
+  the derived variable list — a lesson for Phase 4 to keep any new delivery target on the
+  same derivation rather than a fresh hand-rolled check.
+
+### Recommended next steps
+
+Phase 4 — Communications: in-app notifications, email (the provider boundary already exists
+from Phase 2/3's `integrations/email/`), user notification preferences, and background
+delivery via Celery. Carry forward the idempotency-guard discipline from this phase's
+webhook/verify work — notification delivery has the same at-least-once, must-not-duplicate
+shape. Also carry forward checking Celery-reachable containers (not just the web process)
+for every new env var from the very first task, rather than closing the gap at phase-end.
+
+---
+
 ## Phase 2 — Identity and Access
 
 **Dates:** 2026-07-22 to 2026-07-23

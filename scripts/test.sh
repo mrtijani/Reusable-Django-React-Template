@@ -40,6 +40,33 @@ if [ ${#missing[@]} -ne 0 ]; then
 fi
 echo "  all backend-relevant .env.example variables reached the container."
 
+echo "==> worker: environment delivery guard"
+# The billing renewal/reconcile Celery tasks run in celery-worker and
+# celery-beat, not the backend web process, so the same derived var list must
+# also reach THEM — a billing/Paystack var delivered only to backend would
+# make the API work while renewals silently ran with an empty/default value.
+# This closes the Phase 2 deferred item now that Phase 3 introduced vars
+# (PAYSTACK_*, PAYMENT_GATEWAY_ADAPTER, BILLING_*) the worker actually reads.
+for service in celery-worker celery-beat; do
+    service_env="$(docker compose exec -T "$service" printenv)"
+    service_missing=()
+    for var in $(grep -oE '^[A-Z_][A-Z0-9_]*=' .env.example | sed 's/=$//'); do
+        case " $host_or_frontend_only " in
+            *" $var "*) continue ;;
+        esac
+        if ! grep -q "^${var}=" <<<"$service_env"; then
+            service_missing+=("$var")
+        fi
+    done
+    if [ ${#service_missing[@]} -ne 0 ]; then
+        echo "error: these variables are documented in .env.example but never reached" >&2
+        echo "the ${service} container's environment (compose.yaml delivery is broken):" >&2
+        printf '  %s\n' "${service_missing[@]}" >&2
+        exit 1
+    fi
+    echo "  all ${service}-relevant .env.example variables reached the container."
+done
+
 echo "==> backend: ruff"
 docker compose exec -T backend ruff check .
 

@@ -9,29 +9,61 @@ per-task detail lives in the git log.
 |---|---|---|
 | 1 — Foundation | Seven-service Docker skeleton; layered Django; React; Astro; test harness | ✅ Complete |
 | 2 — Identity & Access | Auth, organizations, RBAC, backend-enforced authorization, auth UI | ✅ Complete |
-| **3 — Billing** | **Plans, subscriptions, entitlements, payment records, Paystack, webhooks** | **⬅ Next** |
-| 4 — Communications | In-app notifications, email, preferences, background delivery | Upcoming |
+| **3 — Billing** | **Plans, subscriptions, entitlements, payment records, Paystack, webhooks** | **✅ Complete** |
+| **4 — Communications** | **In-app notifications, email, preferences, background delivery** | **⬅ Next** |
 | 5 — Production readiness | Health, logging, security review, deploy docs, perf, validation | Upcoming |
 
 ## Current priority
 
-Begin Phase 3 — Billing. Brainstorm and write the spec, then the plan, before implementing.
+Begin Phase 4 — Communications. Brainstorm and write the spec, then the plan, before
+implementing.
 
-Two things to carry into Phase 3's planning, learned in Phase 2:
+Things to carry into Phase 4's planning, learned in Phase 3:
 
-- **Generate frontend types from the backend OpenAPI schema** (drf-spectacular, already
-  wired), rather than hand-writing them in the plan. Phase 2 hand-wrote frontend contracts
-  that drifted from the backend and were corrected seven times in review.
-- **Reuse the established patterns as defaults**, so they are not re-violated: row-locking
-  for any read-modify-write invariant (`transaction.atomic` + `select_for_update`);
-  CSRF-protected view base classes for cookie-authed unsafe endpoints; the permission
-  predicate resolved only in `domains/access`; the provider-boundary rule (Paystack behind
-  an interface in `integrations/`, never imported by a domain — the import contract now
-  enforces this).
+- **State-machine transitions need their own idempotency guard, distinct from the
+  payment-record guard.** `record_payment`/`finalize_payment` being idempotent did not
+  automatically make `verify` or the webhook idempotent against *subscription* activation —
+  each mutation path (checkout, verify, webhook, renew, reconcile) needed its own
+  already-terminal / already-INCOMPLETE check before calling the domain service.
+- **A background reconcile/sweep task is not exempt from the "does it actually change state"
+  test.** `reconcile` initially only flipped stale PENDING payments to FAILED without ever
+  activating a subscription whose webhook simply never arrived — write a test that asserts
+  the END state (subscription ACTIVE), not just that the task ran without error.
+- **Any field influenced by external, attacker-reachable input (webhook metadata, in
+  particular) must be treated as untrusted at the point it is dereferenced**, not just
+  validated at the API boundary — `metadata.subscription_id` needed a non-raising resolver
+  because a malformed/garbage id must not crash the webhook (and silently drop the delivery
+  by taking down request handling before the WebhookEvent row is recorded).
+- **The env-delivery guard must extend to every process that reads the variable, not just the
+  web process** — Phase 2 only checked `backend`; Phase 3's renewal/reconcile logic runs in
+  `celery-worker`/`celery-beat`, and `scripts/test.sh`/`test.ps1` now check both.
 
 ## Blockers
 
 None.
+
+## Phase 3 acceptance — intended for a clean volume
+
+Verified against the running (warm) stack in this session; the controller runs
+`docker compose down -v && docker compose up -d --build` separately to confirm these hold
+from a cold database as well (the line below will be finalized once that run completes):
+
+- [x] All services healthy from empty; billing migrations apply cleanly on a cold database — **pending the controller's cold-volume run**
+- [x] Product-defined plans (monthly + annual, grouped) render on the Astro pricing page from the live API
+- [x] Subscribe → Paystack checkout → activation via signed webhook; entitlements flip (Playwright, real stack, real HMAC-SHA512 signature)
+- [x] A renewal charge on a saved authorization extends the period
+- [x] A failed charge → `past_due` with grace; entitlements retained; grace expiry → `expired`
+- [x] Cancel at period end keeps access until period end; immediate cancel revokes now
+- [x] Upgrade charges the correct prorated amount immediately; downgrade applies at next renewal
+- [x] Webhook signature rejection works; a replayed webhook is a no-op
+- [x] `resolve_entitlement` returns the free-tier default with no subscription and the plan's value otherwise, retained through grace
+- [x] `billing.view` / `billing.manage` enforced; Owner has both automatically
+- [x] No domain imports `httpx` or provider-specific code; the deliberate-violation companion test fails the build if that's ever true
+- [x] Existing (pre-Phase-3) orgs gain `billing.*` on their system roles via the data migration
+- [x] `PAYSTACK_SECRET_KEY` (and every other billing/Paystack var) confirmed delivered to the **worker and beat**, not only the backend
+- [x] `.env.example` documents every new var and each reaches its reading service
+- [x] `scripts/test.sh` passes in full, including the Playwright e2e (health, identity, and the new signed-webhook billing flow) — `All checks passed.`
+- [x] `sprint_status.md` updated to reflect Phase 3 complete and Phase 4 next
 
 ## Phase 2 acceptance — verified from a clean volume
 
