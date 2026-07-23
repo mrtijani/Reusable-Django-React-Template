@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.db.models import QuerySet
@@ -213,3 +214,72 @@ def finalize_scheduled_cancellation(
     sub.updated_at = now
     sub.save(update_fields=["status", "canceled_at", "updated_at"])
     return sub
+
+
+# A product may switch to ROUND_DOWN (never overcharge a prorated upgrade)
+# by changing this one constant.
+_PRORATION_ROUNDING = ROUND_HALF_UP
+
+
+def proration_amount(
+    *,
+    old_plan: Plan,
+    new_plan: Plan,
+    period_start: dt.datetime,
+    period_end: dt.datetime,
+    now: dt.datetime,
+) -> int:
+    """The immediate charge for switching plans mid-period, in integer minor units.
+
+    Only the remaining-time fraction touches non-integer arithmetic, and it is
+    computed with decimal.Decimal (never float) all the way through the final
+    rounding step, so the money path stays exact.
+    """
+    delta = new_plan.amount - old_plan.amount
+    if delta <= 0:
+        return 0
+    total = period_end - period_start
+    if total <= dt.timedelta(0):
+        return 0
+    remaining = min(total, max(dt.timedelta(0), period_end - now))
+    fraction = Decimal(remaining.total_seconds()) / Decimal(total.total_seconds())
+    charge = (fraction * Decimal(delta)).quantize(Decimal(1), rounding=_PRORATION_ROUNDING)
+    return int(charge)
+
+
+@transaction.atomic
+def change_plan(
+    *, subscription: Subscription, new_plan: Plan, now: dt.datetime
+) -> tuple[Subscription, int]:
+    """Switch an org's plan: immediate prorated upgrade, or a scheduled downgrade.
+
+    Upgrade (new_plan more expensive): switches now, keeps the current period
+    end, and returns the prorated charge for the delivery layer to collect.
+    Downgrade (new_plan same price or cheaper): takes effect at the next
+    renewal via `pending_plan`, so the subscriber keeps what they paid for.
+    """
+    sub = _locked(subscription)
+    if new_plan.id == sub.plan_id:
+        raise errors.SamePlan()
+    if new_plan.amount > sub.plan.amount:
+        # A subscription reaching change_plan is ACTIVE/PAST_DUE, so it has an
+        # established billing period; this narrows the model's nullable
+        # datetimes for the type checker without changing behaviour.
+        assert sub.current_period_start is not None
+        assert sub.current_period_end is not None
+        charge = proration_amount(
+            old_plan=sub.plan,
+            new_plan=new_plan,
+            period_start=sub.current_period_start,
+            period_end=sub.current_period_end,
+            now=now,
+        )
+        sub.plan = new_plan
+        sub.pending_plan = None
+        sub.updated_at = now
+        sub.save(update_fields=["plan", "pending_plan", "updated_at"])
+        return sub, charge
+    sub.pending_plan = new_plan
+    sub.updated_at = now
+    sub.save(update_fields=["pending_plan", "updated_at"])
+    return sub, 0
