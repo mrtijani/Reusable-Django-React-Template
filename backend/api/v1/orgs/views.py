@@ -157,11 +157,7 @@ class OrganizationListCreateView(CsrfProtectedGenericAPIView):
 
     def get(self, request: Request) -> Response:
         user = _caller(request)
-        memberships = (
-            Membership.objects.filter(user=user, status=Membership.Status.ACTIVE)
-            .select_related("organization")
-            .order_by("organization__name")
-        )
+        memberships = org_services.active_memberships(user=user)
         page = self.paginate_queryset(memberships)
         assert page is not None  # pagination is configured project-wide
         payload = [_org_payload(m.organization, user) for m in page]

@@ -9,7 +9,7 @@ domains/accounts/services.py and is unit-tested there with fakes.
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
+from typing import cast
 
 from django.conf import settings
 from django.utils import timezone
@@ -34,6 +34,7 @@ from domains.accounts.errors import (
     InvalidToken,
 )
 from domains.accounts.models import User
+from domains.organizations import services as org_services
 from domains.organizations.models import Membership
 from integrations.email.queued import QueuedEmailSender
 
@@ -230,38 +231,35 @@ class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:
+        # IsAuthenticated has already excluded AnonymousUser; the cast tells
+        # mypy what the permission class guarantees at runtime.
+        user = cast(User, request.user)
         slug = request.query_params.get("organization")
-        membership = _active_membership(request.user, slug)
+        membership = _active_membership(user, slug)
 
         if membership is None:
-            return Response(user_payload(request.user))
+            return Response(user_payload(user))
 
-        permissions = resolve_permissions(user=request.user, organization=membership.organization)
+        permissions = resolve_permissions(user=user, organization=membership.organization)
         return Response(
             user_payload(
-                request.user,
+                user,
                 organization=membership.organization,
                 permissions=permissions,
             )
         )
 
 
-def _active_membership(user: Any, slug: str | None) -> Any:
+def _active_membership(user: User, slug: str | None) -> Membership | None:
     """The membership this session is scoped to, or None.
 
     An explicitly requested organization the user does not belong to is a 404
     rather than a 403, matching HasOrgPermission: a 403 would confirm the
-    organization exists.
+    organization exists. Deciding that 404 stays here, in the delivery layer;
+    domains.organizations.services.active_membership only reports absence.
     """
-    memberships = Membership.objects.filter(
-        user=user, status=Membership.Status.ACTIVE
-    ).select_related("organization")
-
-    if slug is None:
-        return memberships.order_by("organization__name").first()
-
-    membership = memberships.filter(organization__slug=slug).first()
-    if membership is None:
+    membership = org_services.active_membership(user=user, slug=slug)
+    if slug is not None and membership is None:
         raise NotFound("No such organization.")
     return membership
 

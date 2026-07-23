@@ -90,6 +90,40 @@ def test_a_user_with_no_organization_gets_nulls(client: APIClient) -> None:
     assert body["permissions"] == []
 
 
+def test_the_default_active_organization_is_stable_across_same_named_organizations(
+    client: APIClient,
+) -> None:
+    """Two organizations sharing a name must not make the default org flap.
+
+    `Organization.name` is a non-unique CharField; only `slug` is unique. Ordering
+    the membership query by name alone leaves ties broken however the database
+    feels like breaking them on a given plan, so the "first" organization — the
+    one /me/ reports as active_organization when no ?organization= is given, and
+    the frontend's default view — could differ from one request to the next for
+    a user in two identically-named organizations. Appending slug as a
+    tiebreaker (slug is unique, so this always fully determines the order) fixes
+    that; this test asserts the observable symptom rather than the query shape,
+    so it stays meaningful if the implementation changes.
+    """
+    owner = verified_user("owner@example.com")
+    first = services.create_organization(name="Acme", owner=owner, now=T0)
+    # A second organization with the identical name collides on slug and falls
+    # back to "acme-2" (see _slug_candidates) — exactly the same-name,
+    # different-slug pair the ordering tiebreaker exists for.
+    second = services.create_organization(name="Acme", owner=owner, now=T0)
+    assert first.slug != second.slug
+    assert first.name == second.name == "Acme"
+    client.force_authenticate(user=owner)
+
+    responses = [client.get("/api/v1/auth/me/").json() for _ in range(5)]
+
+    active_slugs = {body["active_organization"]["slug"] for body in responses}
+    assert active_slugs == {first.slug}, "the default active organization flapped between requests"
+
+    membership_orders = {tuple(m["slug"] for m in body["memberships"]) for body in responses}
+    assert membership_orders == {(first.slug, second.slug)}, "the memberships list order flapped"
+
+
 def test_an_invited_membership_is_not_active(client: APIClient) -> None:
     owner = verified_user("owner@example.com")
     org = services.create_organization(name="Acme", owner=owner, now=T0)

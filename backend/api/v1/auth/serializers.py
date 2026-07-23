@@ -13,7 +13,9 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
-from domains.organizations.models import Membership
+from domains.accounts.models import User
+from domains.organizations import services as org_services
+from domains.organizations.models import Organization
 
 
 def _validate_password_strength(value: str) -> None:
@@ -23,15 +25,6 @@ def _validate_password_strength(value: str) -> None:
         validate_password(value)
     except DjangoValidationError as exc:
         raise serializers.ValidationError(list(exc.messages)) from exc
-
-
-class UserSerializer(serializers.Serializer):
-    """The public shape of the current user."""
-
-    id = serializers.IntegerField(read_only=True)
-    email = serializers.EmailField(read_only=True)
-    is_verified = serializers.BooleanField(read_only=True)
-    date_joined = serializers.DateTimeField(read_only=True)
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -63,7 +56,10 @@ class ResetPasswordSerializer(serializers.Serializer):
 
 
 def user_payload(
-    user: Any, *, organization: Any = None, permissions: frozenset[str] | None = None
+    user: User,
+    *,
+    organization: Organization | None = None,
+    permissions: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Serialise a domain User, plus the organization context of this session.
 
@@ -71,11 +67,7 @@ def user_payload(
     org-scoped endpoint independently re-derives permissions through
     HasOrgPermission — nothing is trusted because it appeared in this payload.
     """
-    memberships = (
-        Membership.objects.filter(user=user, status=Membership.Status.ACTIVE)
-        .select_related("organization", "role")
-        .order_by("organization__name")
-    )
+    memberships = org_services.active_memberships(user=user)
     return {
         "id": user.pk,
         "email": user.email,

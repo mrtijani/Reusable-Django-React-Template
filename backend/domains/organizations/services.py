@@ -17,6 +17,7 @@ import secrets
 from collections.abc import Iterable, Iterator
 
 from django.db import IntegrityError, transaction
+from django.db.models import QuerySet
 from django.utils.text import slugify
 
 from domains.access import catalogue
@@ -158,6 +159,44 @@ def _membership(*, organization: Organization, user: User) -> Membership:
     if membership is None:
         raise NotAMember(f"{user} is not a member of {organization.slug}.")
     return membership
+
+
+def active_memberships(*, user: User) -> QuerySet[Membership]:
+    """Every ACTIVE membership a user holds, deterministically ordered.
+
+    This is the canonical "which organizations is this user really in" query —
+    the delivery layer (auth's /me/ payload, the organization list endpoint, and
+    /me/'s default-organization resolution) all read through this rather than
+    each hand-rolling `status=Membership.Status.ACTIVE`, so a future status value
+    (e.g. SUSPENDED) only needs to be excluded here.
+
+    Ordered by organization name, then slug. `Organization.name` is a non-unique
+    CharField, so ordering by it alone leaves `.first()` — and the order of this
+    list itself — non-deterministic whenever a user belongs to two organizations
+    that happen to share a name. `slug` is unique, so appending it as a
+    tiebreaker fully determines the order.
+    """
+    return (
+        Membership.objects.filter(user=user, status=Membership.Status.ACTIVE)
+        .select_related("organization", "role")
+        .order_by("organization__name", "organization__slug")
+    )
+
+
+def active_membership(*, user: User, slug: str | None = None) -> Membership | None:
+    """The user's ACTIVE membership in the organization identified by `slug`.
+
+    With no slug, this is the first membership in active_memberships' order —
+    the session's default organization. With a slug, it is that specific
+    membership, or None if the user holds no ACTIVE membership there, which
+    covers both "not a member" and "no such organization" identically: the
+    delivery layer is the one that decides whether that collapses to a 404,
+    never this function.
+    """
+    memberships = active_memberships(user=user)
+    if slug is None:
+        return memberships.first()
+    return memberships.filter(organization__slug=slug).first()
 
 
 def _locked_active_owners(*, organization: Organization) -> list[Membership]:

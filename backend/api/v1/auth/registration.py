@@ -23,10 +23,10 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 
-from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import transaction
 
 from domains.accounts import services as accounts_services
+from domains.accounts.models import User
 from domains.accounts.ports import EmailSender
 from domains.organizations import services as org_services
 from domains.organizations.models import Membership
@@ -36,7 +36,12 @@ from domains.organizations.models import Membership
 class RegistrationResult:
     """The new user and the memberships they landed in."""
 
-    user: AbstractBaseUser
+    # Concrete User, not AbstractBaseUser: accounts_services.register_user
+    # already returns the concrete type, and AGENTS.md's "user-model split"
+    # note is explicit that service-layer annotations use it — an
+    # AbstractBaseUser annotation fails mypy the moment it reaches anything
+    # (like user_payload) typed against the concrete model.
+    user: User
     memberships: list[Membership]
 
 

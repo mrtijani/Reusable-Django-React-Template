@@ -428,6 +428,49 @@ routes, the organization switcher) hydrating from this endpoint.
   INVITED-exclusion proof). Full gate (`bash scripts/test.sh`) re-run clean. See
   `.superpowers/sdd/task-15a-report.md`.
 
+- Task 15a review fixes: (1) consolidated the hand-rolled `status=ACTIVE`
+  membership query, duplicated across `user_payload`, `_active_membership`, and
+  `OrganizationListCreateView.get`, into two domain functions in
+  `domains/organizations/services.py` — `active_memberships(*, user)` (every
+  ACTIVE membership, ordered) and `active_membership(*, user, slug=None)` (one
+  membership, or the default). `domains.access.is_active_member` (Task 14) is
+  unchanged and still owns the boolean predicate that composes with permission
+  resolution; the delivery layer's three query sites now read through
+  `organizations.services` instead of building their own querysets.
+  `grep -rn "Status.ACTIVE" backend/api/ --include=*.py | grep -v tests` now
+  returns nothing. (2) Both domain functions order by
+  `organization__name, organization__slug` rather than name alone — `name` is a
+  non-unique `CharField`, so a name-only tiebreak leaves `.first()` (the default
+  active organization) and the `memberships` list order to the database's
+  whim for two organizations sharing a name. Added
+  `test_the_default_active_organization_is_stable_across_same_named_organizations`
+  (two organizations both named "Acme", distinct slugs), asserting the active
+  organization and memberships order are identical across five repeated
+  `/auth/me/` calls. Verified the fix addresses a real gap (not just a test
+  that happens to pass either way): temporarily reverted the ordering to
+  `organization__name` alone and inspected the generated SQL directly
+  (`str(queryset.query)`), confirming the `ORDER BY` clause carried no
+  tiebreaker at all in that state; the repeated-call test still passed even
+  then, because two rows read back-to-back in one process without concurrent
+  writes happen to come back in heap-insertion order on this Postgres — which
+  is exactly the danger the finding describes: a name-only ordering can pass
+  by accident until a query plan or physical layout changes. Restored the
+  slug tiebreaker and re-confirmed the `ORDER BY` clause includes it. (3)
+  Removed the dead `UserSerializer` from `api/v1/auth/serializers.py` — grepped
+  the whole backend first and confirmed zero references outside DRF's own
+  source and its own now-deleted definition. (4) Replaced `Any` with concrete
+  types: `_active_membership`'s `user` parameter is now `User`, its return is
+  `Membership | None`; `user_payload`'s `organization` parameter is now
+  `Organization | None`. Retyping surfaced one further `Any`-shaped gap:
+  `RegistrationResult.user` (`api/v1/auth/registration.py`) was typed
+  `AbstractBaseUser`, which `mypy` rejected once `user_payload` demanded the
+  concrete `User` — retyped to `User` per AGENTS.md's "user-model split" note,
+  since `register_user` already returns the concrete type. Backend suite is now
+  285 tests (284 plus 1, the determinism proof above). Full gate
+  (`bash scripts/test.sh`) re-run clean; `lint-imports` still 2 kept, 0 broken,
+  zero `ignore_imports` exemptions. See `.superpowers/sdd/task-15a-report.md`,
+  "Fix: review findings," for full detail.
+
 Phase 1's completed work is recorded in `sprint_history.md`.
 
 ## Work in progress
@@ -489,7 +532,8 @@ Re-verified with the stack running from a clean state
 ## Test status
 
 `scripts/test.sh` (and `scripts/test.ps1`) pass against the seven-service stack. The
-backend suite is at 284 tests (278 plus 6 added in Task 15a — see "Completed" above).
+backend suite is at 285 tests (284 plus 1 added fixing Task 15a's review findings — see
+"Completed" above). The 284 figure was 278 plus 6 added in Task 15a.
 The 278 figure was 276 plus 2 added fixing Task 15's review findings — the
 email-not-queued-on-rollback proof in `api/v1/tests/test_registration_creates_org.py`
 and the conversion-locks-for-update proof in
