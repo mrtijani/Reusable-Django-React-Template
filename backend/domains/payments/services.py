@@ -178,19 +178,32 @@ def create_invoice(
     line_items: list,
     now: dt.datetime,
 ) -> Invoice:
-    number = f"INV-{now:%Y%m}-{payment.pk:08d}"
-    return Invoice.objects.create(
-        organization=organization,
-        subscription=subscription,
+    """Create the one Invoice for `payment`, or return the existing one.
+
+    Keyed on `payment` (one invoice per payment) via get_or_create rather than
+    relying on the incidental uniqueness of the generated `number` — a
+    concurrent second call for the same payment (activate_from_charge racing
+    across webhook/verify/reconcile) must not mint a second invoice, and the
+    `number` scheme is a product-level formatting choice that must not be
+    load-bearing for idempotency (it can collide across a month boundary or
+    change entirely). A repeat call returns the original row unchanged: the
+    defaults below only apply on the create path.
+    """
+    invoice, _ = Invoice.objects.get_or_create(
         payment=payment,
-        number=number,
-        amount=payment.amount,
-        currency=payment.currency,
-        period_start=period_start,
-        period_end=period_end,
-        line_items=line_items,
-        issued_at=now,
+        defaults={
+            "organization": organization,
+            "subscription": subscription,
+            "number": f"INV-{now:%Y%m}-{payment.pk:08d}",
+            "amount": payment.amount,
+            "currency": payment.currency,
+            "period_start": period_start,
+            "period_end": period_end,
+            "line_items": line_items,
+            "issued_at": now,
+        },
     )
+    return invoice
 
 
 @transaction.atomic

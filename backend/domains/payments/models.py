@@ -77,7 +77,12 @@ class Invoice(models.Model):
         blank=True,
         related_name="invoices",
     )
-    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="invoices")
+    # OneToOne, not a plain ForeignKey: one invoice per payment is a DB-level
+    # invariant, not just a convention — it is what lets create_invoice's
+    # get_or_create genuinely dedup a concurrent second call (webhook/verify/
+    # reconcile racing the same successful charge) instead of relying on the
+    # incidental uniqueness of the generated `number`.
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="invoice")
     number = models.CharField(max_length=30, unique=True)
     amount = models.PositiveBigIntegerField()
     currency = models.CharField(max_length=3)

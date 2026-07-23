@@ -6,7 +6,7 @@ import pytest
 
 from domains.organizations.models import Organization
 from domains.payments import services
-from domains.payments.models import Payment, PaymentMethod
+from domains.payments.models import Invoice, Payment, PaymentMethod
 
 from .conftest import FakePaymentGateway
 
@@ -206,6 +206,45 @@ def test_save_authorization(org: Organization) -> None:
     assert defaults.count() == 1
     assert defaults.get().pk == second_method.pk
     assert defaults.get().pk != first_method.pk
+
+
+def test_create_invoice_is_idempotent_per_payment(org: Organization) -> None:
+    """A second call for the same payment (webhook + verify, or reconcile,
+    racing the same successful charge) must not mint a second Invoice."""
+    payment = Payment.objects.create(
+        organization=org,
+        subscription=None,
+        amount=500000,
+        currency="NGN",
+        purpose=Payment.Purpose.INITIAL,
+        provider_reference="ref_inv",
+        status=Payment.Status.SUCCESS,
+        created_at=T0,
+        paid_at=T0,
+    )
+
+    first = services.create_invoice(
+        organization=org,
+        subscription=None,
+        payment=payment,
+        period_start=T0,
+        period_end=T0 + dt.timedelta(days=30),
+        line_items=[{"description": "Pro", "amount": 500000}],
+        now=T0,
+    )
+    later = T0 + dt.timedelta(hours=1)
+    second = services.create_invoice(
+        organization=org,
+        subscription=None,
+        payment=payment,
+        period_start=T0,
+        period_end=T0 + dt.timedelta(days=30),
+        line_items=[{"description": "Pro", "amount": 500000}],
+        now=later,
+    )
+
+    assert second.pk == first.pk
+    assert Invoice.objects.filter(payment=payment).count() == 1
 
 
 def test_webhook_event_dedup(org: Organization) -> None:

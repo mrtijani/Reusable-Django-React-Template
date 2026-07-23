@@ -92,15 +92,31 @@ def start_checkout(*, organization: Organization, plan: Plan, now: dt.datetime) 
     )
 
 
+_PRE_ACTIVE_STATUSES = frozenset({Subscription.Status.INCOMPLETE, Subscription.Status.TRIALING})
+
+
 @transaction.atomic
 def activate_from_charge(*, subscription: Subscription, now: dt.datetime) -> Subscription:
-    """Mark a subscription ACTIVE from a successful charge and set the new billing period."""
-    subscription.status = Subscription.Status.ACTIVE
-    subscription.current_period_start = now
-    subscription.current_period_end = period_end(start=now, interval=subscription.plan.interval)
-    subscription.grace_until = None
-    subscription.updated_at = now
-    subscription.save(
+    """Mark a subscription ACTIVE from a successful charge and set the new billing period.
+
+    Re-fetches the row under SELECT ... FOR UPDATE and only activates while it
+    is still pre-active (INCOMPLETE from checkout, or TRIALING at trial end) —
+    both callers reach this after a successful charge, so both must be able to
+    transition it. A racing second caller (webhook + verify, or reconcile)
+    that arrives after the first has already moved the row to ACTIVE (or
+    beyond) sees that terminal-for-this-purpose status and returns the row
+    UNCHANGED — no period reset, no re-activation — making the domain safe
+    even though callers also gate on their own pre-check.
+    """
+    sub = _locked(subscription)
+    if sub.status not in _PRE_ACTIVE_STATUSES:
+        return sub
+    sub.status = Subscription.Status.ACTIVE
+    sub.current_period_start = now
+    sub.current_period_end = period_end(start=now, interval=sub.plan.interval)
+    sub.grace_until = None
+    sub.updated_at = now
+    sub.save(
         update_fields=[
             "status",
             "current_period_start",
@@ -109,7 +125,7 @@ def activate_from_charge(*, subscription: Subscription, now: dt.datetime) -> Sub
             "updated_at",
         ]
     )
-    return subscription
+    return sub
 
 
 def subscriptions_due_for_renewal(*, now: dt.datetime) -> QuerySet[Subscription]:
