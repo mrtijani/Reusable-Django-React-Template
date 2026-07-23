@@ -7,6 +7,9 @@ import { LoginPage } from './pages/auth/LoginPage'
 import { RegisterPage } from './pages/auth/RegisterPage'
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage'
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage'
+import { MemberListPage } from './pages/orgs/MemberListPage'
+import { OrganizationSwitcher } from './pages/orgs/OrganizationSwitcher'
+import { RoleEditorPage } from './pages/orgs/RoleEditorPage'
 
 export default function App() {
   return (
@@ -22,6 +25,30 @@ export default function App() {
           element={
             <ProtectedRoute>
               <HomePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/orgs"
+          element={
+            <ProtectedRoute>
+              <OrganizationSwitcher />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/orgs/:slug/members"
+          element={
+            <ProtectedRoute>
+              <MemberListPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/orgs/:slug/roles"
+          element={
+            <ProtectedRoute>
+              <RoleEditorPage />
             </ProtectedRoute>
           }
         />
