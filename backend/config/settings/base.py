@@ -29,6 +29,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "domains.accounts",
     "domains.organizations",
+    "domains.billing",
 ]
 
 # Substituting the user model is only possible on a database that has never
