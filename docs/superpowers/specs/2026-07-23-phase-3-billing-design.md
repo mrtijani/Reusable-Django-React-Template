@@ -55,6 +55,30 @@ build a refund-issuing workflow. A product that needs one adds it behind the sam
 | Billing messages in Phase 3 | Transactional emails only, via existing `EmailSender` | Makes the slice real end to end. Scheduled reminders + in-app notifications + preferences are Phase 4. |
 | Admin management | Org-admin via `billing.manage`; cross-org staff via Django admin | Keeps the template simple; a product adds a staff console if it needs one. |
 
+## Amendments (2026-07-23, during planning)
+
+Writing the implementation plan surfaced two points where the approved design was wrong or
+underspecified. Both are resolved here; the sections above already reflect them.
+
+1. **`billing.*` permissions need a data migration for existing orgs.** The design claimed
+   Owner would gain them "with no data migration." That is false:
+   `domains/access/services.py::resolve_permissions` reads stored `RolePermission` rows, and
+   `domains/organizations/services.py` seeds those rows from `catalogue.ALL` (Owner),
+   `catalogue.ALL - {ORG_DELETE}` (Admin), and `catalogue.VIEW_PERMISSIONS` (Member) **at org
+   creation time**. Adding a catalogue entry only affects orgs created afterward. Resolved by
+   a data migration in `domains/organizations/migrations/` that adds `billing.view` +
+   `billing.manage` to existing Owner and Admin system roles and `billing.view` to existing
+   Member system roles, idempotently.
+
+2. **The provider boundary forbids the HTTP client, not a "paystack" SDK.** The Paystack
+   adapter is hand-rolled against Paystack's REST API using `httpx` (added as a backend
+   dependency via the two-step `uv lock` process in AGENTS.md); there is no `paystack` pip
+   package to forbid. The enforced boundary is therefore: `httpx` is added to the domains'
+   forbidden-import list (the `test_architecture.py` AST scan and the import-linter
+   `forbidden_modules` contract), and the deliberate-violation companion test plants an
+   `import httpx` in a domain to prove the check bites. This keeps all network and
+   provider-specific code confined to `integrations/paystack/`.
+
 ## Architecture
 
 ### Domains and data model
@@ -177,9 +201,12 @@ reminders and in-app notifications/preferences are Phase 4.
 
 ### Authorization and access catalogue
 
-`billing.view` and `billing.manage` are added to the `domains/access` catalogue; Owner
-inherits them automatically (Phase 2 derives Owner's set from the catalogue), so existing
-orgs gain billing permissions with no data migration. A foreign/nonexistent subscription
+`billing.view` and `billing.manage` are added to the `domains/access` catalogue. Newly
+created orgs seed them automatically (system roles are seeded from the catalogue at org
+creation: Owner and Admin get both, Member gets `billing.view` via the derived
+`VIEW_PERMISSIONS` set). **Existing orgs require a data migration** — see Amendment 1: Phase 2
+resolves permissions from stored `RolePermission` rows, not live from the catalogue, so the
+new strings must be written onto existing system roles. A foreign/nonexistent subscription
 returns 404, not 403 (the Phase 2 no-enumeration rule).
 
 ## API surface
@@ -235,7 +262,8 @@ Business logic tested through `domains/` with fakes (AGENTS.md), plus the real-s
   free-tier default and grace retention.
 - **Proration math** — dedicated tests including same-day change and near-zero remainder.
 - Webhook — valid signature accepted, invalid rejected, replay is a no-op.
-- Architecture — the import-contract companion asserting `import paystack` in a domain fails.
+- Architecture — the import-contract companion asserting `import httpx` in a domain fails
+  (Amendment 2: the boundary forbids the HTTP client, since the adapter is hand-rolled).
 - **e2e (Playwright, real stack, no external network):** drive checkout to the redirect, then
   POST a correctly-**signed** webhook payload to the running stack and assert the subscription
   activates and entitlements flip — the whole slice end to end without depending on Paystack's
@@ -260,8 +288,9 @@ Verified from a clean volume:
       value while subscribed/trialing/in-grace.
 - [ ] `billing.view` / `billing.manage` enforced; Owner has both automatically; a
       foreign/nonexistent subscription returns 404.
-- [ ] No domain imports the Paystack SDK; the deliberate-violation companion test fails as
-      designed.
+- [ ] No domain imports `httpx` or provider-specific code; the deliberate-violation companion
+      test fails as designed.
+- [ ] Existing (pre-Phase-3) orgs gain `billing.*` on their system roles via the data migration.
 - [ ] `PAYSTACK_SECRET_KEY` confirmed delivered to the **worker**, not only the backend.
 - [ ] `.env.example` documents every new var and each reaches its reading service.
 - [ ] `scripts/test.sh` passes in full, including the Playwright e2e — `All checks passed.`
