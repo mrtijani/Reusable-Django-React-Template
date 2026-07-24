@@ -87,17 +87,6 @@ forbidden_modules = [
     "celery",
     "httpx",
 ]
-# emit_demo_notification is a DEBUG-only management command (see its
-# docstring). Django only discovers management commands inside an installed
-# app's own management/commands/ package, and only domains.* are installed
-# apps here, so it cannot live in api/ or tasks/ where the queue would
-# otherwise be injected the normal way. This is the one place in the domain
-# tree allowed to reach for the concrete CeleryDeliveryQueue instead of
-# receiving one through domains.notifications.ports.DeliveryQueue — a
-# deliberate, narrow, visible exception rather than a hidden one.
-ignore_imports = [
-    "domains.notifications.management.commands.emit_demo_notification -> integrations.notifications",
-]
 
 [[tool.importlinter.contracts]]
 name = "Layers are ordered: delivery above domains"

@@ -11,14 +11,19 @@ domains/billing/.../emit_paystack_webhook.py. Per sprint_history's Phase 3
 technical-debt note, this family should not grow further — a third or fourth
 test-only command means a real test-fixtures layer is overdue.
 
-Unlike its two siblings, this command must inject the concrete
-CeleryDeliveryQueue itself rather than receiving one from api/ or tasks/: it
-schedules background delivery, and Django only discovers management commands
-inside an *installed app's own* management/commands/ package, so it cannot be
-relocated to the delivery layer the way a normal emitter is. That single
-import of integrations/ is declared as a narrow, visible exception in
-backend/pyproject.toml's import-linter contract (see the comment there) rather
-than silenced or hidden from the checker.
+Like its two siblings, this command imports nothing from integrations/ or
+tasks/. domains.notifications.services.emit() takes a
+domains.notifications.ports.DeliveryQueue — any object with an
+enqueue(*, delivery_id: int) method — so this file defines its own trivial
+no-op implementation instead of importing the concrete Celery one. That is
+honest rather than a workaround: catalogue.CATEGORIES[SYSTEM_ANNOUNCEMENT's
+category].defaults has email=False, so in the default configuration emit()
+creates no outbound delivery for this event at all and the queue is never
+called — only the in-app Notification row is written, synchronously, by
+emit() itself, which is the entire point of this command and what the
+Playwright e2e asserts on. If a product enables email for that category, the
+resulting PENDING delivery is not stranded: tasks.notifications.sweep_
+stranded_deliveries recovers it within NOTIFY_DELIVERY_STALE_AFTER_MINUTES.
 """
 
 from __future__ import annotations
@@ -31,7 +36,21 @@ from django.utils import timezone
 
 from domains.accounts.models import User
 from domains.notifications import catalogue, services
-from integrations.notifications import CeleryDeliveryQueue
+
+
+class _NullDeliveryQueue:
+    """Satisfies ports.DeliveryQueue without scheduling anything.
+
+    Never actually called for system.announcement in the default
+    configuration (see module docstring) — this exists only so emit()'s
+    signature is satisfied without reaching into integrations/.
+    """
+
+    def enqueue(self, *, delivery_id: int) -> None:
+        raise AssertionError(
+            "system.announcement defaults to in-app only; enqueue() should "
+            "not be reachable from this command."
+        )
 
 
 class Command(BaseCommand):
@@ -65,7 +84,7 @@ class Command(BaseCommand):
             # opposite of the billing keys, because each invocation here is a
             # genuinely new announcement, not a retry of the same one.
             key=f"demo-{int(now.timestamp())}",
-            queue=CeleryDeliveryQueue(),
+            queue=_NullDeliveryQueue(),
             now=now,
         )
         self.stdout.write(f"Emitted a demo notification to {email}.")
