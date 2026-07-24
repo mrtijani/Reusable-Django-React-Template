@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
     retry_jitter=True,
     max_retries=5,
 )
-def send_email_task(self: Any, to: str, subject: str, body: str) -> None:
+def send_email_task(self: Any, to: str, subject: str, body: str, html: str | None = None) -> None:
     """Deliver one message through the configured adapter.
 
     `self` is annotated Any because celery ships no py.typed marker and the
@@ -36,9 +36,12 @@ def send_email_task(self: Any, to: str, subject: str, body: str) -> None:
     The exception is logged and re-raised rather than absorbed. Re-raising is
     what marks the task FAILED in the result backend and what lets autoretry
     fire; absorbing it would make a mail outage invisible.
+
+    `html` defaults to None so messages queued by an older worker during a
+    rolling deploy — which carry no html kwarg at all — still execute.
     """
     try:
-        get_email_sender().send(to=to, subject=subject, body=body)
+        get_email_sender().send(to=to, subject=subject, body=body, html=html)
     except Exception as exc:
         logger.error(
             "email delivery failed: to=%s subject=%s attempt=%s error=%s",

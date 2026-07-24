@@ -16,5 +16,8 @@ logger = logging.getLogger(__name__)
 class ConsoleEmailSender:
     """Implements domains.accounts.ports.EmailSender."""
 
-    def send(self, *, to: str, subject: str, body: str) -> None:
-        logger.info("EMAIL to=%s subject=%s\n%s", to, subject, body)
+    def send(self, *, to: str, subject: str, body: str, html: str | None = None) -> None:
+        # The HTML part is noted but not dumped: it is long, and the readable
+        # text part is what a developer actually needs to click a link from.
+        has_html = "with html alternative" if html is not None else "text only"
+        logger.info("EMAIL to=%s subject=%s (%s)\n%s", to, subject, has_html, body)

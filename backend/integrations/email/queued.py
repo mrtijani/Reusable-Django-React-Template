@@ -59,5 +59,5 @@ def _resolve_task() -> Any:
 class QueuedEmailSender:
     """Implements domains.accounts.ports.EmailSender."""
 
-    def send(self, *, to: str, subject: str, body: str) -> None:
-        _resolve_task().delay(to=to, subject=subject, body=body)
+    def send(self, *, to: str, subject: str, body: str, html: str | None = None) -> None:
+        _resolve_task().delay(to=to, subject=subject, body=body, html=html)

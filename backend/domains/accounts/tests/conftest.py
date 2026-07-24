@@ -14,6 +14,7 @@ class SentEmail:
     to: str
     subject: str
     body: str
+    html: str | None = None
 
 
 class FakeEmailSender:
@@ -22,8 +23,8 @@ class FakeEmailSender:
     def __init__(self) -> None:
         self.sent: list[SentEmail] = []
 
-    def send(self, *, to: str, subject: str, body: str) -> None:
-        self.sent.append(SentEmail(to=to, subject=subject, body=body))
+    def send(self, *, to: str, subject: str, body: str, html: str | None = None) -> None:
+        self.sent.append(SentEmail(to=to, subject=subject, body=body, html=html))
 
     @property
     def last(self) -> SentEmail:
