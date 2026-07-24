@@ -85,4 +85,14 @@ app.conf.beat_schedule = {
         "task": "tasks.billing.reconcile_pending_payments",
         "schedule": 900.0,
     },
+    "notifications-send-renewal-reminders": {
+        "task": "tasks.notifications.send_renewal_reminders",
+        # Daily. The dedup key is per renewal PERIOD, not per run, so a subscription
+        # inside a multi-day lead window is reminded exactly once regardless.
+        "schedule": 86400.0,
+    },
+    "notifications-sweep-stranded-deliveries": {
+        "task": "tasks.notifications.sweep_stranded_deliveries",
+        "schedule": 900.0,
+    },
 }

@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "domains.organizations",
     "domains.billing",
     "domains.payments",
+    "domains.notifications",
 ]
 
 # Substituting the user model is only possible on a database that has never
@@ -55,7 +56,10 @@ ASGI_APPLICATION = "config.asgi.application"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        # Notification email bodies live here rather than in an app templates
+        # dir: they are delivery-layer presentation for events declared in
+        # domains/, and domains/ may not contain templates at all.
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -135,6 +139,18 @@ RECONCILE_PENDING_AFTER_MINUTES = env.int("RECONCILE_PENDING_AFTER_MINUTES", def
 # full charge happens at trial end. Documented simplification — a product may
 # raise this or refund it. See integrations/paystack/gateway.py.
 BILLING_CARD_AUTH_AMOUNT = env.int("BILLING_CARD_AUTH_AMOUNT", default=5000)
+
+# --- Notifications -----------------------------------------------------------
+# How many days ahead of a renewal the reminder task notifies. Read by the BEAT
+# and WORKER processes, not the web process — see scripts/test.sh's worker
+# env-delivery guard.
+NOTIFY_RENEWAL_LEAD_DAYS = env.int("NOTIFY_RENEWAL_LEAD_DAYS", default=3)
+
+# A delivery still PENDING this long after being written was almost certainly
+# never enqueued: its on_commit callback did not run (process killed between
+# COMMIT and callback) or the broker was unreachable when it did. The sweep
+# re-enqueues it. Mirrors RECONCILE_PENDING_AFTER_MINUTES in the billing block.
+NOTIFY_DELIVERY_STALE_AFTER_MINUTES = env.int("NOTIFY_DELIVERY_STALE_AFTER_MINUTES", default=15)
 
 REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",

@@ -24,7 +24,7 @@ Write-Host '==> backend: environment delivery guard'
 # hand-enumerated here, so a newly documented variable is covered automatically.
 $hostOrFrontendOnly = @(
     'BACKEND_PORT', 'FRONTEND_PORT', 'WEBSITE_PORT', 'POSTGRES_PORT_HOST', 'REDIS_PORT_HOST',
-    'VITE_API_BASE_URL', 'INTERNAL_API_BASE_URL', 'PUBLIC_SITE_URL'
+    'VITE_API_BASE_URL', 'VITE_NOTIFICATION_POLL_INTERVAL_MS', 'INTERNAL_API_BASE_URL', 'PUBLIC_SITE_URL'
 )
 $containerEnv = docker compose exec -T backend printenv
 $declaredVars = Select-String -Path '.env.example' -Pattern '^[A-Z_][A-Z0-9_]*=' |

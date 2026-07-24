@@ -1,0 +1,10 @@
+{% autoescape off %}
+{{ title }}
+
+{{ body }}
+
+No action is needed if your payment details are up to date.
+{% if organization_name %}
+Sent regarding {{ organization_name }}.
+{% endif %}
+{% endautoescape %}

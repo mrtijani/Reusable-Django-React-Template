@@ -34,12 +34,11 @@ from rest_framework.views import APIView
 from api.v1.errors import CodedAPIException
 from domains.billing import services as billing_services
 from domains.billing.models import Subscription
-from domains.organizations.models import Membership, Organization
-from domains.organizations.services import OWNER
+from domains.notifications import catalogue as notification_catalogue
 from domains.payments import services as payments_services
 from domains.payments.models import Payment
 from domains.payments.ports import ChargeResult
-from integrations.email.queued import QueuedEmailSender
+from integrations.notifications import dispatch_event, org_owner_user
 from integrations.paystack import get_payment_gateway
 
 logger = logging.getLogger(__name__)
@@ -188,12 +187,16 @@ def _handle_charge_success(*, data: dict, now: dt.datetime) -> None:
             line_items=[{"description": subscription.plan.name, "amount": payment.amount}],
             now=now,
         )
-        owner_email = _org_owner_email(organization)
-        if owner_email:
-            QueuedEmailSender().send(
-                to=owner_email,
-                subject="Payment received",
+        recipient = org_owner_user(organization)
+        if recipient is not None:
+            dispatch_event(
+                event_type=notification_catalogue.PAYMENT_RECEIVED,
+                recipients=[recipient],
+                title="Payment received",
                 body=f"Your payment for {subscription.plan.name} was successful.",
+                data={"plan": subscription.plan.slug, "subscription_id": subscription.pk},
+                organization=organization,
+                key=f"{subscription.pk}:{payment.provider_reference}",
             )
 
 
@@ -219,21 +222,3 @@ def _handle_charge_failed(*, data: dict, now: dt.datetime) -> None:
         failure_reason=failure_reason,
         now=now,
     )
-
-
-def _org_owner_email(organization: Organization) -> str:
-    """Best-effort recipient for the payment-received email.
-
-    The webhook has no authenticated caller to address (unlike VerifyView,
-    which emails the request's own user), so this reaches for the
-    organization's owner membership instead. Missing entirely is tolerated —
-    the email is a nicety, not part of the idempotency contract.
-    """
-    membership = (
-        Membership.objects.filter(
-            organization=organization, role__name=OWNER, status=Membership.Status.ACTIVE
-        )
-        .select_related("user")
-        .first()
-    )
-    return membership.user.email if membership else ""

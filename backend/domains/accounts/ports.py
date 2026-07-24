@@ -15,6 +15,12 @@ Clock = Callable[[], dt.datetime]
 
 
 class EmailSender(Protocol):
-    """Delivers a message. Implementations live in integrations/email/."""
+    """Delivers a message. Implementations live in integrations/email/.
 
-    def send(self, *, to: str, subject: str, body: str) -> None: ...
+    `html`, when given, is an alternative rendering of the same message, not a
+    second message: adapters send one multipart email with `body` as the plain
+    text part. It is optional so the identity emails, which are plain text, are
+    unaffected.
+    """
+
+    def send(self, *, to: str, subject: str, body: str, html: str | None = None) -> None: ...

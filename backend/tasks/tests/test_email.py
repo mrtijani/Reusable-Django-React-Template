@@ -25,7 +25,9 @@ def test_the_task_delegates_to_the_configured_adapter() -> None:
             kwargs={"to": "a@example.com", "subject": "Hi", "body": "the body"}
         ).get()
 
-    sender.send.assert_called_once_with(to="a@example.com", subject="Hi", body="the body")
+    sender.send.assert_called_once_with(
+        to="a@example.com", subject="Hi", body="the body", html=None
+    )
 
 
 def test_a_delivery_failure_is_logged_and_re_raised(caplog: pytest.LogCaptureFixture) -> None:

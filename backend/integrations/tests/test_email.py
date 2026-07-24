@@ -68,7 +68,7 @@ def test_queued_sender_enqueues_instead_of_delivering() -> None:
     with mock.patch.dict(celery_app.tasks, {_SEND_EMAIL_TASK_NAME: task}):
         QueuedEmailSender().send(to="a@example.com", subject="Hi", body="the body")
 
-    task.delay.assert_called_once_with(to="a@example.com", subject="Hi", body="the body")
+    task.delay.assert_called_once_with(to="a@example.com", subject="Hi", body="the body", html=None)
 
 
 @override_settings(EMAIL_BACKEND_ADAPTER="console")
@@ -89,7 +89,7 @@ def test_queued_sender_runs_inline_under_task_always_eager() -> None:
     with mock.patch("integrations.email.console.ConsoleEmailSender.send") as delivered:
         QueuedEmailSender().send(to="a@example.com", subject="Hi", body="the body")
 
-    delivered.assert_called_once_with(to="a@example.com", subject="Hi", body="the body")
+    delivered.assert_called_once_with(to="a@example.com", subject="Hi", body="the body", html=None)
 
 
 def test_the_task_name_the_queued_sender_dispatches_by_is_actually_registered() -> None:
@@ -99,3 +99,56 @@ def test_the_task_name_the_queued_sender_dispatches_by_is_actually_registered() 
     # equivalent guarantee at test time: the name must resolve in Celery's own
     # live task registry, not merely match a literal duplicated in this file.
     assert _SEND_EMAIL_TASK_NAME in celery_app.tasks
+
+
+@override_settings(DEFAULT_FROM_EMAIL="no-reply@example.com")
+def test_smtp_sender_attaches_an_html_alternative_when_given_one() -> None:
+    """A templated notification email is multipart: text for clients that want
+    it, HTML for the rest. Without the alternative the HTML is simply lost."""
+    with mock.patch("integrations.email.smtp.EmailMultiAlternatives") as message_class:
+        SmtpEmailSender().send(
+            to="a@example.com", subject="Hi", body="plain text", html="<p>rich</p>"
+        )
+
+    message_class.assert_called_once_with(
+        subject="Hi",
+        body="plain text",
+        from_email="no-reply@example.com",
+        to=["a@example.com"],
+    )
+    message = message_class.return_value
+    message.attach_alternative.assert_called_once_with("<p>rich</p>", "text/html")
+    message.send.assert_called_once_with(fail_silently=False)
+
+
+@override_settings(DEFAULT_FROM_EMAIL="no-reply@example.com")
+def test_smtp_sender_still_uses_plain_send_mail_without_html() -> None:
+    """The existing identity emails pass no html and must not change behaviour."""
+    with mock.patch("integrations.email.smtp.send_mail") as send_mail:
+        SmtpEmailSender().send(to="a@example.com", subject="Hi", body="the body")
+
+    send_mail.assert_called_once_with(
+        subject="Hi",
+        message="the body",
+        from_email="no-reply@example.com",
+        recipient_list=["a@example.com"],
+        fail_silently=False,
+    )
+
+
+def test_console_sender_notes_the_html_part(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger="integrations.email.console"):
+        ConsoleEmailSender().send(
+            to="a@example.com", subject="Hi", body="plain", html="<p>rich</p>"
+        )
+    assert "html" in caplog.text.lower()
+
+
+def test_queued_sender_threads_html_through_to_the_task() -> None:
+    task = mock.MagicMock()
+    with mock.patch.dict(celery_app.tasks, {_SEND_EMAIL_TASK_NAME: task}):
+        QueuedEmailSender().send(to="a@example.com", subject="Hi", body="plain", html="<p>rich</p>")
+
+    task.delay.assert_called_once_with(
+        to="a@example.com", subject="Hi", body="plain", html="<p>rich</p>"
+    )

@@ -87,6 +87,15 @@ test('subscribe, replay a signed Paystack webhook, and see the subscription acti
   page,
   request,
 }) => {
+  // This spec shells out to `docker compose exec` three times (seedDemoPlan,
+  // issueVerificationToken, emitPaystackWebhook). On a loaded host each exec can
+  // take ~10s to attach to the container, which alone can exceed Playwright's
+  // default 30s per-test budget before any browser work begins — the other specs
+  // shell out only once and stay well under it. The timeout is raised to cover
+  // that host latency; every assertion below is unchanged, so this cannot mask a
+  // product regression.
+  test.setTimeout(120_000)
+
   const owner = uniqueEmail('billing-owner')
   const organizationName = `Billing Test Org ${Date.now()}`
 

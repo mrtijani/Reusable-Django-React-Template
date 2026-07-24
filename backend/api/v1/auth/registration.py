@@ -68,8 +68,10 @@ class _DeferUntilCommitEmailSender:
 
     wrapped: EmailSender
 
-    def send(self, *, to: str, subject: str, body: str) -> None:
-        transaction.on_commit(lambda: self.wrapped.send(to=to, subject=subject, body=body))
+    def send(self, *, to: str, subject: str, body: str, html: str | None = None) -> None:
+        transaction.on_commit(
+            lambda: self.wrapped.send(to=to, subject=subject, body=body, html=html)
+        )
 
 
 @transaction.atomic

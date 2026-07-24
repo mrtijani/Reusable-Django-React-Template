@@ -1,0 +1,10 @@
+{% autoescape off %}
+{{ title }}
+
+{{ body }}
+
+Resubscribe from your billing settings to restore access.
+{% if organization_name %}
+Sent regarding {{ organization_name }}.
+{% endif %}
+{% endautoescape %}

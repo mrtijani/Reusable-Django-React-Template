@@ -1,0 +1,10 @@
+{% autoescape off %}
+{{ title }}
+
+{{ body }}
+
+No action is needed. Thank you.
+{% if organization_name %}
+Sent regarding {{ organization_name }}.
+{% endif %}
+{% endautoescape %}

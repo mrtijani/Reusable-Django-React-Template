@@ -15,10 +15,11 @@ api/v1/orgs/views.py does, which is what makes a foreign org 404 instead of
 
 The four write views (checkout/verify/change/cancel) compose the billing and
 payments domains with the gateway injected at the delivery edge, exactly as
-api/v1/orgs/views.py::MemberInviteView injects QueuedEmailSender: the amount
-charged is always read off the Plan (or settings.BILLING_CARD_AUTH_AMOUNT for
-a trial's card-auth hold) server-side, never taken from the request body —
-the client sends a plan *slug*, never an amount.
+api/v1/orgs/views.py::MemberInviteView injects its own delivery-layer sender:
+the amount charged is always read off the Plan (or
+settings.BILLING_CARD_AUTH_AMOUNT for a trial's card-auth hold) server-side,
+never taken from the request body — the client sends a plan *slug*, never an
+amount.
 
 Verify's idempotency relies on two guards, not one: domains.payments.services
 .finalize_payment is idempotent on provider_reference (it transitions a
@@ -51,10 +52,11 @@ from domains.billing import catalogue as billing_catalogue
 from domains.billing import errors as billing_errors
 from domains.billing import services as billing_services
 from domains.billing.models import Plan, Subscription
+from domains.notifications import catalogue as notification_catalogue
 from domains.organizations.models import Organization
 from domains.payments import services as payments_services
 from domains.payments.models import Invoice, Payment
-from integrations.email.queued import QueuedEmailSender
+from integrations.notifications import dispatch_event, org_owner_user
 from integrations.paystack import get_payment_gateway
 
 from .exceptions import (
@@ -384,11 +386,20 @@ class VerifyView(CsrfProtectedAPIView):
                 line_items=[{"description": subscription.plan.name, "amount": payment.amount}],
                 now=now,
             )
-            QueuedEmailSender().send(
-                to=_caller(request).email,
-                subject="Payment received",
-                body=f"Your payment for {subscription.plan.name} was successful.",
-            )
+            recipient = org_owner_user(organization)
+            if recipient is not None:
+                dispatch_event(
+                    event_type=notification_catalogue.PAYMENT_RECEIVED,
+                    recipients=[recipient],
+                    title="Payment received",
+                    body=f"Your payment for {subscription.plan.name} was successful.",
+                    data={"plan": subscription.plan.slug, "subscription_id": subscription.pk},
+                    organization=organization,
+                    # Identical to webhook.py's key: the verify and webhook paths
+                    # race for the same charge, so they must dedup against EACH
+                    # OTHER rather than relying solely on the INCOMPLETE guard.
+                    key=f"{subscription.pk}:{payment.provider_reference}",
+                )
 
         status_label = subscription.status if subscription is not None else Payment.Status.SUCCESS
         return Response(VerifyResultSerializer({"status": status_label}).data)
@@ -497,4 +508,17 @@ class CancelView(CsrfProtectedAPIView):
             now=now,
             at_period_end=form.validated_data["at_period_end"],
         )
+
+        recipient = org_owner_user(organization)
+        if recipient is not None:
+            dispatch_event(
+                event_type=notification_catalogue.SUBSCRIPTION_CANCELED,
+                recipients=[recipient],
+                title="Subscription canceled",
+                body=f"Your {subscription.plan.name} subscription has been canceled.",
+                data={"plan": subscription.plan.slug, "subscription_id": subscription.pk},
+                organization=organization,
+                key=f"{subscription.pk}:canceled",
+            )
+
         return Response(SubscriptionSerializer(_subscription_payload(subscription)).data)
