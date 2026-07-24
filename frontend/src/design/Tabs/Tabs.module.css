@@ -1,0 +1,36 @@
+.tablist {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border-default);
+  /* Tab strips are the one place a horizontal scroll is correct on mobile: the
+     alternative is wrapping labels that break the row metaphor. It scrolls
+     inside its own box, so the PAGE still never scrolls sideways. */
+  scrollbar-width: none;
+}
+
+.tab {
+  min-height: var(--tap-target-min);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.tab:hover {
+  color: var(--text-primary);
+}
+
+.selected {
+  color: var(--accent-text);
+  border-bottom-color: var(--accent);
+}
+
+.panel {
+  padding-top: var(--space-5);
+}
