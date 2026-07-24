@@ -1,8 +1,38 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { AppShell } from './AppShell'
+
+/**
+ * Minimal, controllable matchMedia mock. jsdom doesn't implement matchMedia,
+ * and the real implementation can't be driven from a test (the viewport
+ * doesn't actually resize), so this stands in a MediaQueryList whose `change`
+ * listener the test can invoke directly to simulate crossing the breakpoint.
+ */
+function mockMatchMedia() {
+  let changeListener: ((event: MediaQueryListEvent) => void) | undefined
+
+  const mediaQueryList = {
+    matches: false,
+    media: '(min-width: 768px)',
+    addEventListener: vi.fn((type: string, listener: (event: MediaQueryListEvent) => void) => {
+      if (type === 'change') changeListener = listener
+    }),
+    removeEventListener: vi.fn(),
+  }
+
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockReturnValue(mediaQueryList) as unknown as typeof window.matchMedia,
+  )
+
+  return {
+    fireDesktopChange: () => {
+      changeListener?.({ matches: true } as MediaQueryListEvent)
+    },
+  }
+}
 
 const nav = [
   { key: 'home', label: 'Overview', to: '/', current: true },
@@ -10,6 +40,10 @@ const nav = [
 ]
 
 describe('AppShell', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('renders its brand, navigation, and content', () => {
     render(
       <AppShell brand="Acme" nav={nav}>
@@ -56,6 +90,26 @@ describe('AppShell', () => {
 
     await user.keyboard('{Escape}')
     expect(screen.getByRole('button', { name: 'Open navigation' })).toBeInTheDocument()
+  })
+
+  it('force-closes the drawer when the viewport crosses into desktop', async () => {
+    const media = mockMatchMedia()
+    const user = userEvent.setup()
+    render(
+      <AppShell brand="Acme" nav={nav}>
+        <p>content</p>
+      </AppShell>,
+    )
+
+    const toggle = screen.getByRole('button', { name: 'Open navigation' })
+    await user.click(toggle)
+    expect(screen.getByRole('button', { name: 'Close navigation' })).toHaveAttribute('aria-expanded', 'true')
+
+    act(() => {
+      media.fireDesktopChange()
+    })
+
+    expect(screen.getByRole('button', { name: 'Open navigation' })).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('renders header actions', () => {

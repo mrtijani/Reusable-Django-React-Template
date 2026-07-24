@@ -39,6 +39,21 @@ export function AppShell({ brand, nav, headerActions, children }: AppShellProps)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [drawerOpen])
 
+  // Crossing into desktop turns the drawer into a static rail; force it closed so
+  // the focus trap releases and focus isn't stranded on what's now a permanent
+  // sidebar. Covers window resize, device rotation, split-screen, and docking.
+  // 768px mirrors the CSS `@media (min-width: 768px)` breakpoint (--bp-md) — kept
+  // as a literal because matchMedia cannot read CSS custom properties.
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(min-width: 768px)')
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setDrawerOpen(false)
+    }
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
+
   return (
     <>
       <a className={styles.skipLink} href={`#${CONTENT_ID}`}>
