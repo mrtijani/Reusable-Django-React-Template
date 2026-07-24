@@ -25,7 +25,7 @@ Write-Host '==> backend: environment delivery guard'
 $hostOrFrontendOnly = @(
     'BACKEND_PORT', 'FRONTEND_PORT', 'WEBSITE_PORT', 'POSTGRES_PORT_HOST', 'REDIS_PORT_HOST',
     'VITE_API_BASE_URL', 'VITE_NOTIFICATION_POLL_INTERVAL_MS', 'INTERNAL_API_BASE_URL', 'PUBLIC_SITE_URL',
-    'DESIGN_TOKENS_DIR', 'REPO_ROOT_DIR'
+    'DESIGN_TOKENS_DIR'
 )
 $containerEnv = docker compose exec -T backend printenv
 $declaredVars = Select-String -Path '.env.example' -Pattern '^[A-Z_][A-Z0-9_]*=' |

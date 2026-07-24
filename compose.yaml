@@ -158,7 +158,6 @@ services:
     environment:
       VITE_API_BASE_URL: ${VITE_API_BASE_URL}
       DESIGN_TOKENS_DIR: /design
-      REPO_ROOT_DIR: /repo
     volumes:
       - ./frontend:/app
       # Anonymous volume protects the image's node_modules from the bind mount.
@@ -174,11 +173,6 @@ services:
       # edit to design/tokens.css is picked up without a rebuild. The committed
       # generated copy is what the IMAGE build uses; this mount is dev-only.
       - ./design:/design:ro
-      # token-drift.test.ts also compares website's generated copy, which lives
-      # in a sibling Docker build context this service cannot otherwise see.
-      # Read-only, dev/test-only — does not affect the image build, which stays
-      # scoped to ./frontend.
-      - .:/repo:ro
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:

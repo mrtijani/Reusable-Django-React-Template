@@ -21,7 +21,7 @@ echo "==> backend: environment delivery guard"
 # .env.example itself, so a newly documented variable is covered automatically.
 # Host-only / frontend-only / website-only variables never reach the backend
 # process and are deliberately excluded.
-host_or_frontend_only="BACKEND_PORT FRONTEND_PORT WEBSITE_PORT POSTGRES_PORT_HOST REDIS_PORT_HOST VITE_API_BASE_URL VITE_NOTIFICATION_POLL_INTERVAL_MS INTERNAL_API_BASE_URL PUBLIC_SITE_URL DESIGN_TOKENS_DIR REPO_ROOT_DIR"
+host_or_frontend_only="BACKEND_PORT FRONTEND_PORT WEBSITE_PORT POSTGRES_PORT_HOST REDIS_PORT_HOST VITE_API_BASE_URL VITE_NOTIFICATION_POLL_INTERVAL_MS INTERNAL_API_BASE_URL PUBLIC_SITE_URL DESIGN_TOKENS_DIR"
 container_env="$(docker compose exec -T backend printenv)"
 missing=()
 for var in $(grep -oE '^[A-Z_][A-Z0-9_]*=' .env.example | sed 's/=$//'); do

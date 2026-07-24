@@ -11,7 +11,13 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom", "node"]
+    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Test files may use Node APIs (e.g. token-drift.test.ts reads files with
+  // node:fs); browser app code must never see Node's ambient globals
+  // (process, __dirname, node:*) or a stray `process.env.X` would typecheck
+  // clean and then break at runtime, since Vite does not polyfill `process`.
+  // Test files are typechecked separately by tsconfig.test.json instead.
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test-setup.ts"]
 }
