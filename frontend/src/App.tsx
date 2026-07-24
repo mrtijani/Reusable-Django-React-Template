@@ -10,6 +10,7 @@ import { ResetPasswordPage } from './pages/auth/ResetPasswordPage'
 import { VerifyEmailPage } from './pages/auth/VerifyEmailPage'
 import { BillingPage } from './pages/billing/BillingPage'
 import { CheckoutReturnPage } from './pages/billing/CheckoutReturnPage'
+import { PreferencesPage } from './pages/notifications/PreferencesPage'
 import { MemberListPage } from './pages/orgs/MemberListPage'
 import { OrganizationSwitcher } from './pages/orgs/OrganizationSwitcher'
 import { RoleEditorPage } from './pages/orgs/RoleEditorPage'
@@ -61,6 +62,14 @@ export default function App() {
           element={
             <ProtectedRoute>
               <BillingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/settings/notifications"
+          element={
+            <ProtectedRoute>
+              <PreferencesPage />
             </ProtectedRoute>
           }
         />
