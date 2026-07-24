@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router'
 
 import { ProtectedRoute } from './auth/ProtectedRoute'
+import { NotificationBell } from './notifications/NotificationBell'
 import { HomePage } from './pages/HomePage'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
 import { LoginPage } from './pages/auth/LoginPage'
@@ -34,6 +35,7 @@ export default function App() {
           path="/orgs"
           element={
             <ProtectedRoute>
+              <NotificationBell />
               <OrganizationSwitcher />
             </ProtectedRoute>
           }
