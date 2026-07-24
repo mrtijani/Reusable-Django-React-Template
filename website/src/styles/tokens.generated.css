@@ -1,0 +1,263 @@
+/* GENERATED FILE — DO NOT EDIT.
+ * Source: design/tokens.css
+ * Regenerate: bash scripts/sync-tokens.sh   (or: powershell -File scripts/sync-tokens.ps1)
+ */
+/*
+ * design/tokens.css — the single canonical design token source.
+ *
+ * THIS IS THE FILE YOU EDIT TO REBRAND A PROJECT. Change the accent ramp, the
+ * font stacks, the radius scale, and both applications follow. After editing,
+ * run scripts/sync-tokens.sh (or .ps1) and commit the regenerated copies.
+ *
+ * Two layers, and the distinction matters:
+ *
+ *   PRIMITIVE tokens are raw material — palette ramps and scales. They carry no
+ *   meaning. Components must NEVER reference them.
+ *
+ *   SEMANTIC tokens name a ROLE — "the page surface", "muted text". Components
+ *   reference these and only these. That is what makes a theme a remapping of
+ *   this file rather than an edit to every component, and it is enforced by
+ *   frontend/src/design/tests/no-hardcoded-values.test.ts.
+ */
+
+:root {
+  /* ---------------------------------------------------------------- *
+   * PRIMITIVE — palette                                              *
+   * ---------------------------------------------------------------- */
+  --color-gray-0: #ffffff;
+  --color-gray-50: #f8fafc;
+  --color-gray-100: #f1f5f9;
+  --color-gray-200: #e2e8f0;
+  --color-gray-300: #cbd5e1;
+  --color-gray-400: #94a3b8;
+  --color-gray-500: #64748b;
+  --color-gray-600: #475569;
+  --color-gray-700: #334155;
+  --color-gray-800: #1e293b;
+  --color-gray-900: #0f172a;
+  --color-gray-950: #020617;
+
+  /* The one accent. Rebranding usually means replacing this ramp alone. */
+  --color-accent-50: #eff6ff;
+  --color-accent-100: #dbeafe;
+  --color-accent-200: #bfdbfe;
+  --color-accent-400: #60a5fa;
+  --color-accent-500: #3b82f6;
+  --color-accent-600: #2563eb;
+  --color-accent-700: #1d4ed8;
+  --color-accent-900: #1e3a8a;
+
+  --color-red-50: #fef2f2;
+  --color-red-500: #ef4444;
+  --color-red-600: #dc2626;
+  --color-red-700: #b91c1c;
+  --color-red-950: #450a0a;
+
+  --color-green-50: #f0fdf4;
+  --color-green-600: #16a34a;
+  --color-green-700: #15803d;
+  --color-green-950: #052e16;
+
+  --color-amber-50: #fffbeb;
+  --color-amber-600: #d97706;
+  --color-amber-700: #b45309;
+  --color-amber-950: #451a03;
+
+  /* ---------------------------------------------------------------- *
+   * PRIMITIVE — typography, space, shape, motion                     *
+   * ---------------------------------------------------------------- */
+  --font-family-sans:
+    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  --font-family-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.375rem;
+  --font-size-2xl: 1.75rem;
+  --font-size-3xl: 2.25rem;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  --line-height-tight: 1.2;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.7;
+
+  --space-0: 0;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-full: 9999px;
+
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Minimum comfortable touch target. Referenced by every interactive
+     primitive; do not shrink below 44px without re-reading the spec. */
+  --tap-target-min: 2.75rem;
+
+  /* Breakpoints. Documentation and JS consumption only — CSS @media cannot
+     read var(), so media queries repeat these three numbers literally. */
+  --bp-sm: 640px;
+  --bp-md: 768px;
+  --bp-lg: 1024px;
+
+  --layout-content-max: 72rem;
+  --layout-prose-max: 42rem;
+  --layout-sidebar-width: 15rem;
+
+  /* ---------------------------------------------------------------- *
+   * SEMANTIC — light theme. Components reference ONLY these.         *
+   * ---------------------------------------------------------------- */
+  --surface-page: var(--color-gray-50);
+  --surface-raised: var(--color-gray-0);
+  --surface-sunken: var(--color-gray-100);
+  --surface-overlay: var(--color-gray-0);
+  --surface-hover: var(--color-gray-100);
+  --surface-backdrop: rgb(2 6 23 / 45%);
+
+  --text-primary: var(--color-gray-900);
+  --text-muted: var(--color-gray-500);
+  --text-inverse: var(--color-gray-0);
+  --text-on-accent: var(--color-gray-0);
+
+  --border-default: var(--color-gray-200);
+  --border-strong: var(--color-gray-300);
+
+  --accent: var(--color-accent-600);
+  --accent-hover: var(--color-accent-700);
+  --accent-subtle: var(--color-accent-50);
+  --accent-text: var(--color-accent-700);
+
+  --danger: var(--color-red-600);
+  --danger-hover: var(--color-red-700);
+  --danger-subtle: var(--color-red-50);
+  --danger-text: var(--color-red-700);
+
+  --success: var(--color-green-600);
+  --success-subtle: var(--color-green-50);
+  --success-text: var(--color-green-700);
+
+  --warning: var(--color-amber-600);
+  --warning-subtle: var(--color-amber-50);
+  --warning-text: var(--color-amber-700);
+
+  --focus-ring: var(--color-accent-500);
+
+  --shadow-sm: 0 1px 2px rgb(2 6 23 / 6%);
+  --shadow-md: 0 2px 8px rgb(2 6 23 / 8%);
+  --shadow-lg: 0 12px 32px rgb(2 6 23 / 14%);
+
+  color-scheme: light;
+}
+
+/*
+ * SEMANTIC — dark theme.
+ *
+ * Only the semantic block is redeclared. No primitive changes, no component
+ * changes. If adding a dark override requires touching a component, that
+ * component is referencing something it should not be.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --surface-page: var(--color-gray-950);
+    --surface-raised: var(--color-gray-900);
+    --surface-sunken: var(--color-gray-800);
+    --surface-overlay: var(--color-gray-800);
+    --surface-hover: var(--color-gray-800);
+    --surface-backdrop: rgb(2 6 23 / 70%);
+
+    --text-primary: var(--color-gray-100);
+    --text-muted: var(--color-gray-400);
+    --text-inverse: var(--color-gray-900);
+    --text-on-accent: var(--color-gray-0);
+
+    --border-default: var(--color-gray-700);
+    --border-strong: var(--color-gray-600);
+
+    --accent: var(--color-accent-500);
+    --accent-hover: var(--color-accent-400);
+    --accent-subtle: var(--color-accent-900);
+    --accent-text: var(--color-accent-200);
+
+    --danger: var(--color-red-500);
+    --danger-hover: var(--color-red-600);
+    --danger-subtle: var(--color-red-950);
+    --danger-text: var(--color-red-500);
+
+    --success: var(--color-green-600);
+    --success-subtle: var(--color-green-950);
+    --success-text: var(--color-green-600);
+
+    --warning: var(--color-amber-600);
+    --warning-subtle: var(--color-amber-950);
+    --warning-text: var(--color-amber-600);
+
+    --focus-ring: var(--color-accent-400);
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-md: 0 2px 8px rgb(0 0 0 / 50%);
+    --shadow-lg: 0 12px 32px rgb(0 0 0 / 60%);
+
+    color-scheme: dark;
+  }
+}
+
+/* Explicit user choice wins over the media query, in both directions. */
+:root[data-theme='dark'] {
+  --surface-page: var(--color-gray-950);
+  --surface-raised: var(--color-gray-900);
+  --surface-sunken: var(--color-gray-800);
+  --surface-overlay: var(--color-gray-800);
+  --surface-hover: var(--color-gray-800);
+  --surface-backdrop: rgb(2 6 23 / 70%);
+
+  --text-primary: var(--color-gray-100);
+  --text-muted: var(--color-gray-400);
+  --text-inverse: var(--color-gray-900);
+  --text-on-accent: var(--color-gray-0);
+
+  --border-default: var(--color-gray-700);
+  --border-strong: var(--color-gray-600);
+
+  --accent: var(--color-accent-500);
+  --accent-hover: var(--color-accent-400);
+  --accent-subtle: var(--color-accent-900);
+  --accent-text: var(--color-accent-200);
+
+  --danger: var(--color-red-500);
+  --danger-hover: var(--color-red-600);
+  --danger-subtle: var(--color-red-950);
+  --danger-text: var(--color-red-500);
+
+  --success: var(--color-green-600);
+  --success-subtle: var(--color-green-950);
+  --success-text: var(--color-green-600);
+
+  --warning: var(--color-amber-600);
+  --warning-subtle: var(--color-amber-950);
+  --warning-text: var(--color-amber-600);
+
+  --focus-ring: var(--color-accent-400);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-md: 0 2px 8px rgb(0 0 0 / 50%);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 60%);
+
+  color-scheme: dark;
+}

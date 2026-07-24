@@ -21,7 +21,7 @@ echo "==> backend: environment delivery guard"
 # .env.example itself, so a newly documented variable is covered automatically.
 # Host-only / frontend-only / website-only variables never reach the backend
 # process and are deliberately excluded.
-host_or_frontend_only="BACKEND_PORT FRONTEND_PORT WEBSITE_PORT POSTGRES_PORT_HOST REDIS_PORT_HOST VITE_API_BASE_URL VITE_NOTIFICATION_POLL_INTERVAL_MS INTERNAL_API_BASE_URL PUBLIC_SITE_URL"
+host_or_frontend_only="BACKEND_PORT FRONTEND_PORT WEBSITE_PORT POSTGRES_PORT_HOST REDIS_PORT_HOST VITE_API_BASE_URL VITE_NOTIFICATION_POLL_INTERVAL_MS INTERNAL_API_BASE_URL PUBLIC_SITE_URL DESIGN_TOKENS_DIR REPO_ROOT_DIR"
 container_env="$(docker compose exec -T backend printenv)"
 missing=()
 for var in $(grep -oE '^[A-Z_][A-Z0-9_]*=' .env.example | sed 's/=$//'); do
@@ -78,6 +78,14 @@ docker compose exec -T backend mypy .
 
 echo "==> backend: pytest (includes architecture contracts)"
 docker compose exec -T backend pytest -v
+
+echo "==> design tokens: sync check"
+bash scripts/sync-tokens.sh > /dev/null
+if ! git diff --quiet -- frontend/src/styles/tokens.generated.css website/src/styles/tokens.generated.css; then
+  echo "ERROR: generated token copies are stale. Run scripts/sync-tokens.sh and commit the result." >&2
+  git --no-pager diff --stat -- frontend/src/styles/tokens.generated.css website/src/styles/tokens.generated.css >&2
+  exit 1
+fi
 
 echo "==> frontend: OpenAPI type drift check"
 # Regenerates frontend/src/api/schema.d.ts from the backend's live OpenAPI schema and
