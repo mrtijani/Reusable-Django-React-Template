@@ -17,6 +17,10 @@ const FOCUSABLE = [
  * Restoring focus is the part people forget: a dialog that closes and dumps
  * focus onto <body> strands keyboard and screen-reader users at the top of the
  * document with no idea where they were.
+ *
+ * Zero-focusable fallback: if the container has no focusable descendants, focus
+ * moves to the container itself — for that to work the consumer MUST set
+ * `tabIndex={-1}` on the element it hands back via the returned ref.
  */
 export function useFocusTrap(active: boolean): RefObject<HTMLElement | null> {
   const containerRef = useRef<HTMLElement | null>(null)
