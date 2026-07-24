@@ -24,7 +24,7 @@ from domains.billing.models import Subscription
 from domains.notifications import catalogue
 from domains.notifications.models import NotificationDelivery
 from integrations.email import get_email_sender
-from integrations.notifications import dispatch_event, org_owner_user
+from integrations.notifications import CeleryDeliveryQueue, dispatch_event, org_owner_user
 
 logger = logging.getLogger(__name__)
 
@@ -170,3 +170,42 @@ def _remind_one(*, subscription: Subscription) -> None:
         organization=subscription.organization,
         key=key,
     )
+
+
+@shared_task(
+    bind=True,
+    name="tasks.notifications.sweep_stranded_deliveries",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=5,
+)
+def sweep_stranded_deliveries(self: Any) -> None:
+    """Re-enqueue deliveries that were committed but never handed to the broker.
+
+    Safe to run repeatedly: deliver_notification returns immediately when the
+    delivery is already SENT, so re-enqueuing a delivery that was in fact queued
+    all along costs one no-op task rather than a duplicate email. That is why
+    this can sweep on a plain age cutoff without tracking enqueue attempts.
+
+    Only PENDING rows are candidates — SENT and FAILED are terminal, and
+    re-enqueuing a FAILED delivery would silently resurrect a message the retry
+    policy already gave up on.
+    """
+    cutoff = timezone.now() - dt.timedelta(minutes=settings.NOTIFY_DELIVERY_STALE_AFTER_MINUTES)
+    queue = CeleryDeliveryQueue()
+
+    stranded = NotificationDelivery.objects.filter(
+        status=NotificationDelivery.Status.PENDING, created_at__lte=cutoff
+    )
+
+    for delivery in stranded:
+        try:
+            queue.enqueue(delivery_id=delivery.pk)
+        except Exception:
+            # Per-delivery: logged, does not abort the batch. A systemic failure
+            # (the queryset itself) still propagates into autoretry.
+            logger.exception(
+                "re-enqueue failed for stranded delivery=%s; continuing batch", delivery.pk
+            )

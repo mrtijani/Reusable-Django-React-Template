@@ -91,4 +91,8 @@ app.conf.beat_schedule = {
         # inside a multi-day lead window is reminded exactly once regardless.
         "schedule": 86400.0,
     },
+    "notifications-sweep-stranded-deliveries": {
+        "task": "tasks.notifications.sweep_stranded_deliveries",
+        "schedule": 900.0,
+    },
 }

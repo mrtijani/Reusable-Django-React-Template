@@ -146,6 +146,12 @@ BILLING_CARD_AUTH_AMOUNT = env.int("BILLING_CARD_AUTH_AMOUNT", default=5000)
 # env-delivery guard.
 NOTIFY_RENEWAL_LEAD_DAYS = env.int("NOTIFY_RENEWAL_LEAD_DAYS", default=3)
 
+# A delivery still PENDING this long after being written was almost certainly
+# never enqueued: its on_commit callback did not run (process killed between
+# COMMIT and callback) or the broker was unreachable when it did. The sweep
+# re-enqueues it. Mirrors RECONCILE_PENDING_AFTER_MINUTES in the billing block.
+NOTIFY_DELIVERY_STALE_AFTER_MINUTES = env.int("NOTIFY_DELIVERY_STALE_AFTER_MINUTES", default=15)
+
 REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
