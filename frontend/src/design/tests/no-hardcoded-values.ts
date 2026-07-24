@@ -8,11 +8,13 @@ export interface Violation {
 }
 
 /*
- * Three rules, each targeting a value that IS a design decision:
+ * Four rules, each targeting a value that IS a design decision:
  *
  *   hex-colour / rgb-colour — any literal colour.
  *   named-scale-literal     — a px/rem value on a property that has a scale
  *                             token (font-size, padding, margin, gap, radius).
+ *   literal-duration        — a bare ms/s literal on an animation/transition
+ *                             declaration that has a duration token.
  *
  * Deliberately NOT flagged: structural pixel values (border-width: 1px,
  * outline-offset, transform translations, media-query widths). Those are not
@@ -23,6 +25,15 @@ const HEX = /#[0-9a-fA-F]{3,8}\b/
 const RGB = /\b(?:rgba?|hsla?)\s*\(/
 const SCALE =
   /\b(font-size|padding|padding-\w+|margin|margin-\w+|gap|row-gap|column-gap|border-radius)\s*:\s*[^;]*?\d+(?:\.\d+)?(px|rem|em)/
+
+/*
+ * literal-duration targets `animation`/`transition` (and their `-duration`
+ * longhands) declarations — the colon must follow the property name with only
+ * whitespace between, which is what keeps this from matching sibling
+ * properties like `animation-delay` or `transition-timing-function`.
+ */
+const DURATION_PROPERTY = /\b(animation|animation-duration|transition|transition-duration)\s*:/
+const DURATION_LITERAL = /\b\d+(?:\.\d+)?(ms|s)\b/
 
 /** Lines carrying this marker are exempt; the reason must follow it. */
 const ALLOW = /design-token-exempt:/
@@ -97,6 +108,9 @@ export function scanForHardcodedValues(files: string[]): Violation[] {
       if (RGB.test(text)) violations.push({ file, line, text: text.trim(), rule: 'rgb-colour' })
       if (SCALE.test(text)) {
         violations.push({ file, line, text: text.trim(), rule: 'named-scale-literal' })
+      }
+      if (DURATION_PROPERTY.test(text) && DURATION_LITERAL.test(text)) {
+        violations.push({ file, line, text: text.trim(), rule: 'literal-duration' })
       }
     })
   }

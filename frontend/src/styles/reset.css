@@ -56,9 +56,12 @@ h6 {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
+    /* Near-zero, non-zero literals below: some browsers treat a 0 duration as
+       "skip the animation" and never fire its events, so this standard
+       prefers-reduced-motion reset cannot use a duration token. */
+    animation-duration: 0.01ms !important; /* design-token-exempt: see comment above */
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important; /* design-token-exempt: see comment above */
     scroll-behavior: auto !important;
   }
 }

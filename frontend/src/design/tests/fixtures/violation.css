@@ -7,3 +7,6 @@
 .c {
   font-size: 14px;
 }
+.d {
+  transition: color 150ms ease;
+}

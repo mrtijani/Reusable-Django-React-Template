@@ -1,0 +1,13 @@
+.a {
+  animation: spin 700ms linear infinite;
+}
+.b {
+  transition: color 150ms ease;
+}
+.c {
+  animation: spin var(--duration-slow) linear infinite;
+}
+/* transition: color 700ms ease; */
+.d {
+  transition-delay: 700ms;
+}

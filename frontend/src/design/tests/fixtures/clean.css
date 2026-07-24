@@ -5,4 +5,5 @@
   /* Structural pixel values are fine — they are not design decisions. */
   border-width: 1px;
   padding: var(--space-2);
+  animation: spin var(--duration-slow) linear infinite;
 }

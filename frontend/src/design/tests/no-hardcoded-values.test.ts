@@ -48,7 +48,7 @@ describe('no hardcoded design values', () => {
     const violations = scanForHardcodedValues([planted])
     const rules = violations.map((v) => v.rule).sort()
 
-    expect(rules).toEqual(['hex-colour', 'named-scale-literal', 'rgb-colour'])
+    expect(rules).toEqual(['hex-colour', 'literal-duration', 'named-scale-literal', 'rgb-colour'])
   })
 
   it('DELIBERATE VIOLATION: a clean fixture produces nothing', () => {
@@ -85,6 +85,24 @@ describe('no hardcoded design values', () => {
     expect(rules).toEqual(['named-scale-literal', 'named-scale-literal'])
     expect(violations.find((v) => v.line === 2)?.text).toBe('padding: 33px;')
     expect(violations.find((v) => v.line === 5)?.text).toBe('font-size: 20px;')
+  })
+
+  it('flags a literal duration in animation/transition but not a token or a comment', () => {
+    const fixture = resolve(__dirname, 'fixtures/duration.css')
+    const violations = scanForHardcodedValues([fixture])
+    const durationViolations = violations.filter((v) => v.rule === 'literal-duration')
+
+    expect(durationViolations).toHaveLength(2)
+    expect(durationViolations.find((v) => v.line === 2)?.text).toBe(
+      'animation: spin 700ms linear infinite;',
+    )
+    expect(durationViolations.find((v) => v.line === 5)?.text).toBe(
+      'transition: color 150ms ease;',
+    )
+    // Line 8 uses var(--duration-slow) — no literal, must not flag.
+    // Line 10 is a comment mentioning 700ms — stripped before scanning, must not flag.
+    // Line 12 is transition-delay, out of scope for this rule — must not flag.
+    expect(durationViolations.map((v) => v.line).sort()).toEqual([2, 5])
   })
 
   it('does not truncate a URL when stripping `//` comments', () => {
