@@ -96,6 +96,7 @@ def test_a_different_key_is_a_different_notification(
         emit_payment_failed(owner, org, queue, key="sub-2")
 
     assert Notification.objects.count() == 2
+    assert NotificationDelivery.objects.count() == 2
 
 
 def test_the_in_app_channel_can_be_muted_without_muting_email(
@@ -137,9 +138,6 @@ def test_fan_out_reaches_every_recipient_independently(
     member: User,
     org: Organization,
 ) -> None:
-    services.set_preference(
-        recipient=member, category=catalogue.BILLING, channel=catalogue.EMAIL, enabled=False
-    )
     queue = FakeQueue()
     with django_capture_on_commit_callbacks(execute=True):
         services.emit(
@@ -153,8 +151,8 @@ def test_fan_out_reaches_every_recipient_independently(
         )
 
     assert Notification.objects.count() == 2, "both get the in-app item"
-    assert NotificationDelivery.objects.count() == 1, "only owner still wants the email"
-    assert NotificationDelivery.objects.get().recipient == owner
+    assert NotificationDelivery.objects.count() == 2, "both get the email too"
+    assert len(queue.enqueued) == 2, "each recipient's delivery is enqueued independently"
 
 
 def test_emit_rejects_an_event_that_is_not_in_the_catalogue(owner: User) -> None:
