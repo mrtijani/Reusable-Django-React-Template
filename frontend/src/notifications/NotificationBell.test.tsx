@@ -79,6 +79,33 @@ describe('NotificationBell', () => {
     })
   })
 
+  it('refetches the list each time the panel is opened, so a new notification is not stuck behind the frozen mount-time list', async () => {
+    vi.spyOn(notifications, 'unreadCount').mockResolvedValue({ unread: 1 })
+    const listNotifications = vi
+      .spyOn(notifications, 'listNotifications')
+      .mockResolvedValueOnce({
+        count: 1, next: null, previous: null, results: [row(1, 'Payment failed', null)],
+      })
+      .mockResolvedValueOnce({
+        count: 2,
+        next: null,
+        previous: null,
+        results: [row(1, 'Payment failed', null), row(2, 'New signup', null)],
+      })
+
+    render(<NotificationBell />)
+    const toggle = await screen.findByRole('button', { name: /notifications/i })
+
+    await userEvent.click(toggle)
+    expect(await screen.findByText('Payment failed')).toBeInTheDocument()
+
+    await userEvent.click(toggle) // close
+    await userEvent.click(toggle) // reopen -> should refetch
+
+    expect(await screen.findByText('New signup')).toBeInTheDocument()
+    expect(listNotifications).toHaveBeenCalledTimes(2)
+  })
+
   it('marks everything read', async () => {
     vi.spyOn(notifications, 'unreadCount').mockResolvedValue({ unread: 2 })
     vi.spyOn(notifications, 'listNotifications').mockResolvedValue({

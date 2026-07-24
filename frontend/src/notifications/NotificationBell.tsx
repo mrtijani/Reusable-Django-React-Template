@@ -28,10 +28,11 @@ export function NotificationBell() {
   const [unread, setUnread] = useState(0)
   const [rows, setRows] = useState<NotificationRow[]>([])
   const [open, setOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-  // Polls the badge count and, on mount, the list. The `cancelled` flag
-  // follows this repo's existing convention (see HomePage) for dropping a
-  // stale response after unmount rather than setting state on a gone component.
+  // Polls the badge count only. The `cancelled` flag follows this repo's
+  // existing convention (see HomePage) for dropping a stale response after
+  // unmount rather than setting state on a gone component.
   useEffect(() => {
     let cancelled = false
 
@@ -46,18 +47,7 @@ export function NotificationBell() {
         })
     }
 
-    const pollList = () => {
-      listNotifications()
-        .then((page) => {
-          if (!cancelled) setRows(page.results)
-        })
-        .catch(() => {
-          if (!cancelled) setRows([])
-        })
-    }
-
     pollCount()
-    pollList()
     const timer = setInterval(pollCount, POLL_INTERVAL_MS)
     return () => {
       cancelled = true
@@ -65,23 +55,55 @@ export function NotificationBell() {
     }
   }, [])
 
+  // Refetches the list whenever the panel transitions to open. The badge is
+  // polled continuously, but the list is only ever visible while open, so
+  // fetching it on open (rather than adding it to the interval) keeps it fresh
+  // for the user without polling requests nobody can see the result of.
+  useEffect(() => {
+    if (!open) return
+
+    let cancelled = false
+    listNotifications()
+      .then((page) => {
+        if (!cancelled) setRows(page.results)
+      })
+      .catch(() => {
+        // Same rationale as the count poll: keep showing the last-known list
+        // rather than surfacing an error for a background refresh.
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
   // These update local state from the mutation's own response rather than
   // re-polling unreadCount()/listNotifications(): the dedicated count endpoint
   // is polled on its own cadence, and re-fetching immediately after a write
   // would just race that poll for no benefit.
   const onMarkRead = async (id: number) => {
-    const updated = await markRead(id)
-    setRows((previous) => previous.map((row) => (row.id === id ? updated : row)))
-    setUnread((previous) => Math.max(0, previous - 1))
+    try {
+      const updated = await markRead(id)
+      setRows((previous) => previous.map((row) => (row.id === id ? updated : row)))
+      setUnread((previous) => Math.max(0, previous - 1))
+      setError(null)
+    } catch {
+      setError('Could not update that notification. Please try again.')
+    }
   }
 
   const onMarkAllRead = async () => {
-    await markAllRead()
-    const now = new Date().toISOString()
-    setRows((previous) =>
-      previous.map((row) => (row.read_at === null ? { ...row, read_at: now } : row)),
-    )
-    setUnread(0)
+    try {
+      await markAllRead()
+      const now = new Date().toISOString()
+      setRows((previous) =>
+        previous.map((row) => (row.read_at === null ? { ...row, read_at: now } : row)),
+      )
+      setUnread(0)
+      setError(null)
+    } catch {
+      setError('Could not mark everything read. Please try again.')
+    }
   }
 
   return (
@@ -101,6 +123,8 @@ export function NotificationBell() {
               </button>
             )}
           </div>
+
+          {error && <p role="alert">{error}</p>}
 
           {rows.length === 0 ? (
             <p>Nothing yet.</p>
