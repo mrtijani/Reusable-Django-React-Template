@@ -10,17 +10,21 @@ django.template at all (see AGENTS.md and backend/tests/test_architecture.py).
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from typing import Any
 
 from celery import shared_task
+from django.conf import settings
 from django.db.models import F
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from domains.billing.models import Subscription
 from domains.notifications import catalogue
 from domains.notifications.models import NotificationDelivery
 from integrations.email import get_email_sender
+from integrations.notifications import dispatch_event, org_owner_user
 
 logger = logging.getLogger(__name__)
 
@@ -100,4 +104,69 @@ def deliver_notification(self: Any, delivery_id: int) -> None:
         sent_at=timezone.now(),
         attempts=F("attempts") + 1,
         error="",
+    )
+
+
+@shared_task(
+    bind=True,
+    name="tasks.notifications.send_renewal_reminders",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=5,
+)
+def send_renewal_reminders(self: Any) -> None:
+    """Remind owners of subscriptions renewing inside the lead window.
+
+    Reads billing state but decides nothing about it, which is why this lives
+    here and not in tasks/billing.py.
+
+    Per-subscription failures are caught and logged so one organization's bad
+    state cannot abort the batch; a systemic failure (the queryset itself) is
+    left to propagate into autoretry, exactly as the billing tasks do.
+    """
+    now = timezone.now()
+    horizon = now + dt.timedelta(days=settings.NOTIFY_RENEWAL_LEAD_DAYS)
+
+    due = Subscription.objects.filter(
+        status=Subscription.Status.ACTIVE,
+        cancel_at_period_end=False,
+        current_period_end__gt=now,
+        current_period_end__lte=horizon,
+    ).select_related("organization", "plan")
+
+    for subscription in due:
+        try:
+            _remind_one(subscription=subscription)
+        except Exception:
+            logger.exception(
+                "renewal reminder failed for subscription=%s; continuing batch",
+                subscription.pk,
+            )
+
+
+def _remind_one(*, subscription: Subscription) -> None:
+    recipient = org_owner_user(subscription.organization)
+    if recipient is None:
+        return
+
+    period_end = subscription.current_period_end
+    # Keyed by the period being renewed INTO, not by the run date: this task
+    # runs daily and the window is several days wide, so the same subscription
+    # is selected on several consecutive runs and must produce one reminder.
+    key = f"{subscription.pk}:{int(period_end.timestamp()) if period_end else 0}"
+
+    dispatch_event(
+        event_type=catalogue.RENEWAL_UPCOMING,
+        recipients=[recipient],
+        title="Your subscription renews soon",
+        body=(
+            f"Your {subscription.plan.name} subscription renews on {period_end:%d %B %Y}."
+            if period_end
+            else f"Your {subscription.plan.name} subscription renews soon."
+        ),
+        data={"plan": subscription.plan.slug, "subscription_id": subscription.pk},
+        organization=subscription.organization,
+        key=key,
     )

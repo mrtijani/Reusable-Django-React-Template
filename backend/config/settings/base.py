@@ -140,6 +140,12 @@ RECONCILE_PENDING_AFTER_MINUTES = env.int("RECONCILE_PENDING_AFTER_MINUTES", def
 # raise this or refund it. See integrations/paystack/gateway.py.
 BILLING_CARD_AUTH_AMOUNT = env.int("BILLING_CARD_AUTH_AMOUNT", default=5000)
 
+# --- Notifications -----------------------------------------------------------
+# How many days ahead of a renewal the reminder task notifies. Read by the BEAT
+# and WORKER processes, not the web process — see scripts/test.sh's worker
+# env-delivery guard.
+NOTIFY_RENEWAL_LEAD_DAYS = env.int("NOTIFY_RENEWAL_LEAD_DAYS", default=3)
+
 REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 25,
