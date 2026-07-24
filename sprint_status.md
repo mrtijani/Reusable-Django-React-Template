@@ -11,15 +11,16 @@ per-task detail lives in the git log.
 | 2 — Identity & Access | Auth, organizations, RBAC, backend-enforced authorization, auth UI | ✅ Complete |
 | **3 — Billing** | **Plans, subscriptions, entitlements, payment records, Paystack, webhooks** | **✅ Complete** |
 | **4 — Communications** | **In-app notifications, email, preferences, background delivery** | **✅ Complete** |
-| 5 — Production readiness | Health, logging, security review, deploy docs, perf, validation | ⬅ Next |
+| **5 — Design system & UI** | **Tokens, themes, primitives, responsive shell, SaaS marketing site** | **⬅ Next** |
+| 6 — Production readiness | Health, logging, security review, deploy docs, perf, validation | Upcoming |
 
 ## Current priority
 
-Begin Phase 5 — Production readiness. Health checks, logging, security review, deployment
-docs, performance review, and validation against a real sample product. Brainstorm and write
-the spec, then the plan, before implementing.
+Begin Phase 5 — Design system & UI foundation. Spec and plan are written
+(`docs/superpowers/specs/2026-07-24-phase-5-design-system-design.md`,
+`docs/superpowers/plans/2026-07-24-phase-5-design-system.md`); execute the plan.
 
-Things to carry into Phase 5's planning, learned in Phase 4:
+Things to carry into Phase 6's (Production readiness) planning, learned in Phase 4:
 
 - **Per-task review in isolation cannot catch a cross-cutting retrofit miss.** Every one of
   Phase 4's per-task reviews passed clean, yet the checkout-verify path
@@ -40,7 +41,7 @@ Things to carry into Phase 5's planning, learned in Phase 4:
   would have passed identically.
 - **Two email paths now coexist by deliberate decision** — security emails (verification,
   reset, invitation) stay on their inline path; everything else routes through the
-  preference-gated pipeline. Phase 5's security review should confirm that split is still the
+  preference-gated pipeline. Phase 6's security review should confirm that split is still the
   intent before any new transactional email is added to either path.
 
 ## Blockers

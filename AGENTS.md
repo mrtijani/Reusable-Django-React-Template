@@ -124,8 +124,8 @@ is never the security control.
 **Known Phase 1 exception:** `GET /api/v1/health/` (`backend/api/v1/views.py`) uses
 `permission_classes = [AllowAny]` and returns per-component status (database, Redis,
 Celery) unauthenticated. This was a deliberate Phase 1 decision, not an oversight — it is
-an explicit item for the Phase 5 security review. Do not "fix" it in isolation without
-checking whether Phase 5 has already addressed it in `sprint_history.md`.
+an explicit item for the Phase 6 security review. Do not "fix" it in isolation without
+checking whether Phase 6 has already addressed it in `sprint_history.md`.
 
 **Known Phase 2 exception:** registration converts every pending invitation for the
 registrant's address (`backend/domains/organizations/services.py::convert_pending_invitations`,
@@ -141,7 +141,7 @@ authenticate until the verification email is confirmed, so there is no early *us
 access. What is NOT gated is the invitation's consumption: if the real owner later clicks
 the unsolicited verification link anyway, the account activates with the attacker's
 password and the org membership already attached. This is an explicit item for the
-Phase 5 security review. Do not "fix" it in isolation without checking whether Phase 5
+Phase 6 security review. Do not "fix" it in isolation without checking whether Phase 6
 has already addressed it in `sprint_history.md`.
 
 ### Background processing

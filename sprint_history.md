@@ -3,6 +3,11 @@
 Completed sprints, newest first. Append an entry when a sprint closes; never edit a past
 entry to make it look tidier — the record of what went wrong is the useful part.
 
+**Renumbering note (2026-07-24).** A Design system phase was inserted as Phase 5, moving
+Production readiness to Phase 6. Entries below were written before that change: every
+"Phase 5" they mention — the security review, observability hardening, CI, `scripts/init` —
+means **Phase 6, Production readiness**. Past entries are left unedited per the rule above.
+
 Each entry uses this structure:
 
     ## <Sprint name>
