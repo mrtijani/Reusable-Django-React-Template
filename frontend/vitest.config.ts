@@ -1,5 +1,10 @@
 import { defineConfig } from 'vitest/config'
 
+// Node 22+'s experimental global localStorage/sessionStorage getters shadow
+// jsdom's own window.localStorage in the test workers, leaving it undefined.
+// Set before any worker spawns so forked/threaded workers inherit it.
+process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --no-experimental-webstorage`.trim()
+
 export default defineConfig({
   test: {
     environment: 'jsdom',
