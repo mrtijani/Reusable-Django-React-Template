@@ -19,6 +19,168 @@ Each entry uses this structure:
 
 <!-- Entries begin below. Phase 1's entry is added when Phase 1 closes (Task 16). -->
 
+## Phase 4 — Communications
+
+**Dates:** 2026-07-24 to 2026-07-24
+
+### Scope completed
+
+A new `domains/notifications/` domain: a code-declared catalogue of channels (`in_app`,
+`email`), categories with per-channel defaults, and events (six seeded, including
+`system.announcement`); three models (`Notification`, `NotificationPreference`,
+`NotificationDelivery`), all dedup-key-unique and idempotent; preference resolution
+(`channel_enabled`, stored override beats catalogue default); and an idempotent `emit`
+fan-out service that writes rows transactionally and hands outbound deliveries to an
+injected `DeliveryQueue` port, so the domain imports no Celery. The delivery layer:
+`integrations/notifications/queue.py`'s `CeleryDeliveryQueue` (resolves the delivery task by
+name, mirroring `QueuedEmailSender`) and a `dispatch_event` helper in
+`integrations/notifications/dispatch.py` (reachable from both `api/` and `tasks/` without an
+`api → tasks` edge); `tasks/notifications.py::deliver_notification`, rendering per-event HTML
++ text templates through the existing `EmailSender` boundary (extended with an optional
+`html` part) and marking deliveries SENT/FAILED with the same retry posture as
+`send_email_task`. A `sweep_stranded_deliveries` beat task recovering PENDING deliveries the
+`on_commit` ordering gap could otherwise lose, and a scheduled `send_renewal_reminders` beat
+task emitting `billing.renewal_upcoming` once per period. Five user-scoped API endpoints
+(list, unread-count, mark-read, mark-all-read, get/put preferences), all 404-not-403 scoped
+to `request.user`. Frontend: a notification bell (badge, dropdown, mark-read/all, interval
+polling, deep link) and a preferences page, types regenerated from the OpenAPI schema. The
+billing retrofit: `tasks/billing.py`'s inline email builders and the checkout-verify path in
+`api/v1/billing/views.py` now dispatch `billing.*` events through the pipeline, including the
+Phase 3 gap where `reconcile` sent no email on a recovered charge. A DEBUG-only
+`emit_demo_notification` management command mirroring `emit_paystack_webhook`. Final counts:
+backend 521 tests passed (including `test_architecture.py`), frontend 67 tests passed, and
+the full Playwright e2e set — health, identity, billing, and both notifications specs — 5/5
+passed run serially.
+
+### Decisions made
+
+- **Unified event → channel fan-out**: one `emit` service resolves recipients × channels ×
+  preferences per event, rather than parallel per-channel systems.
+- **Emitter-supplied recipients**, not reverse coupling — the notifications core never
+  imports another domain's models; billing resolves its own owner recipients and passes them
+  in.
+- **Category × channel preferences with code-shipped defaults** — a missing preference row
+  falls back to the catalogue default, so a new user needs no backfill.
+- **Per-user notifications with an optional organization context FK** — one model serves both
+  account-level and org-level events with no special case.
+- **Emitter-supplied in-app copy**, with the title doubling as the email subject — only the
+  email body is templated, keeping the accepted in-app/email copy duplication to the body
+  alone.
+- **Security emails (verification, reset, invitation) deliberately left on their inline
+  path** — least churn on working, security-critical code that is never preference-gated.
+  Two email paths coexist as an accepted trade-off.
+- **Channel defaults live on the category, not the event** (Amendment 1) — the original
+  design's per-event default map didn't compose with a category × channel preference matrix,
+  which is asked for a category and needs a category-shaped fallback.
+- **Outbound enqueue deferred to `transaction.on_commit`** (Amendment 2) — enqueuing inside
+  the writing transaction lets the worker query for a row the transaction hasn't committed
+  yet; registering via `on_commit` avoids the race (and later needed the stranded-delivery
+  sweep as its durability complement — see Problems encountered).
+- **`dispatch_event` placed in `integrations/`**, not `domains/` or `tasks/`, so both `api/`
+  and `tasks/` can reach it without creating the forbidden `api → tasks` edge.
+
+### Problems encountered
+
+- **A pre-flight plan defect repeated the Phase 1/2 contract-evasion pattern**: the original
+  plan had `api/v1/billing/webhook.py` importing `tasks.notifications` inside a function body
+  to dodge the import-linter's `api → tasks` rule — the same launder-the-edge move rejected
+  before (Phase 1's `importlib` lookup, Phase 2's exemption). Fixed before Task 1 by moving
+  `dispatch_event`/`org_owner_user` into `integrations/notifications/dispatch.py`, legal from
+  both `api/` and `tasks/`.
+- **An import-linter `ignore_imports` exemption was proposed for the demo command's
+  `integrations` import and REJECTED** as the same contract-evasion pattern refused in Phase 1
+  and Phase 2. Fixed with a local null `DeliveryQueue` in the command itself, following the
+  precedent that `emit_paystack_webhook`/`seed_demo_plan` touch only stdlib/Django/`domains`.
+- **The checkout-verify path was missed by the billing retrofit** — `api/v1/billing/views.py`
+  kept sending a raw, preference-bypassing email with no in-app notification, found only by
+  the whole-branch review because the per-task guard test grepped `tasks/billing.py` alone.
+  Fixed to dispatch the event through the pipeline with the same dedup key the webhook uses,
+  and the guard rewritten to be behavioural, not textual.
+- **Three tests were found confounded** (passing for the wrong reason), each caught only by a
+  deliberate-break check: the `emit` dedup test couldn't distinguish whether `_delivery_key`
+  had dropped `key` or `recipient` from the composed key; the billing rerun test was masked by
+  two upstream Phase 3 state guards that made the outcome identical regardless of the
+  notification key; the renewal-reminder rescan test never crossed a day boundary, so a
+  run-date-based key (instead of the correct period-epoch key) would have passed unnoticed.
+  All three now have tests that provably fail against the broken key.
+- **The stranded-delivery sweep — itself added mid-phase to close the `on_commit` durability
+  gap — opened a duplicate-send window of its own**: the already-SENT guard in
+  `deliver_notification` was a read-then-write, so a backlogged queue plus a sweep re-enqueue
+  could both fire. Fixed with an optimistic compare-and-set claim on `attempts` (no migration,
+  no new status), verified by a deliberate-break test (remove the CAS, the race test fails).
+- **Plain-text `.txt` email templates were being HTML-escaped** by Django's autoescaping
+  engine (`&amp;` appearing in plain text). Fixed with `{% autoescape off %}`.
+- **The billing e2e spec intermittently hit a 30s Playwright timeout** during the full-gate
+  parallel run. Investigated from inside the container: the webhook answered in ~0.2s, plans
+  in ~0.02s, health 200 — not an application defect. Root cause: `docker compose exec` takes
+  ~10s per call on this loaded host, and `billing.spec.ts` is the one spec that makes three
+  such calls inside a single 30s test budget. Resolved by raising that spec's per-test timeout
+  to 120s with a comment explaining why, no assertion touched; billing alone now passes in
+  ~34s and the full serial e2e set passes 5/5.
+
+### Deferred work
+
+- `unread` is not modeled as a documented OpenAPI query parameter (only `page` is), so a
+  client-side typo like `?unread=ture` would not be caught by generated types.
+- The `membership` catalogue category exists with no events currently mapped to it.
+- The bell is mounted on the `/orgs` route only — there is no shared authenticated app shell
+  to mount it on globally; every `ProtectedRoute` wraps one page directly.
+- Carried forward from Phase 3, still open: the two narrow asynchronous-delivery crash
+  windows recorded there (a mid-webhook crash stranding a paid subscription before the event
+  is marked processed; a worker-kill mid-renewal-charge risking a double charge on Celery
+  redelivery). Neither is a Phase 4 regression; both remain Phase 5 hardening candidates.
+
+### Technical debt
+
+- `emit`'s per-recipient context/payload dicts are shared across recipients rather than
+  copied — currently safe because nothing mutates them after construction, but one edit away
+  from cross-recipient contamination.
+- `channel_enabled` costs 2 queries per recipient — fine at billing's small fan-out, worth
+  revisiting before an org-wide broadcast feature multiplies it.
+- `_remind_one` has dead `if period_end else` branches — the queryset's
+  `current_period_end__gt=now` filter already excludes NULL, so the else-branch is
+  unreachable.
+- `_NullDeliveryQueue` (the demo command's local null queue) raises `AssertionError` if a
+  product ever enables email for the `system` category (or a user overrides it) — a
+  deliberate fail-loud choice, documented in its docstring, not a silent gap.
+- `emit_demo_notification` joins `emit_paystack_webhook`/`seed_demo_plan` as a DEBUG-only
+  management command that exists solely to make a code path reachable without external
+  dependencies in dev/CI — the Phase 3 note that a growing set of these signals an overdue
+  test-fixtures/factory layer still applies.
+
+### Lessons learned
+
+- **Per-task review, however thorough, cannot see a cross-cutting retrofit gap** — 17
+  per-task reviews all passed clean while a whole call site (`VerifyView`) kept bypassing the
+  new pipeline entirely; only reviewing the branch as a whole, and rewriting the guard test to
+  assert behaviour instead of grepping source, caught it.
+- **A fix for one integrity gap (durability) can create a different integrity gap
+  (duplication) if the new code path shares a non-atomic guard with the old one.** The
+  stranded-delivery sweep needed the same at-least-once discipline Phase 3 established for
+  payments — a read-then-write "already done" check is not a guard under concurrent delivery
+  paths; only a compare-and-set claim is.
+- **A dedup/idempotency test that has never been run against the broken version of the key it
+  is supposed to protect has not actually proven anything.** All three confounded tests this
+  phase passed against genuinely broken code; the deliberate-break check is what makes an
+  idempotency test trustworthy, not just green.
+- **Two coexisting delivery paths for the "same" concern (email) need periodic re-justification,
+  not just a one-time decision.** Security emails staying on the inline path was the right
+  call for Phase 4, but the two-path split should be revisited whenever a new transactional
+  email is added, so it doesn't silently end up on the wrong path by default.
+
+### Recommended next steps
+
+Phase 5 — Production readiness: health checks, logging, security review, deployment docs,
+performance review, and validation against a real sample product. Carry forward the
+whole-branch (not just per-task) review discipline this phase's checkout-verify miss argues
+for, the atomic-claim (not read-then-write) pattern for any new at-least-once delivery path,
+and the deliberate-break requirement for any dedup/idempotency test. The security review
+should explicitly confirm the security-email-inline / everything-else-pipelined split is
+still the intended shape. Also carry forward the two open Phase 3 asynchronous-crash-window
+items, still unresolved.
+
+---
+
 ## Phase 3 — Billing
 
 **Dates:** 2026-07-23 to 2026-07-24
