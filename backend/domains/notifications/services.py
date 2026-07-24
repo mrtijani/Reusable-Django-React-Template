@@ -16,6 +16,7 @@ from functools import partial
 from typing import Any
 
 from django.db import transaction
+from django.db.models import QuerySet
 
 from domains.accounts.models import User
 from domains.organizations.models import Organization
@@ -179,3 +180,42 @@ def emit(
         # yet and reports a delivery that "does not exist". See spec Amendment 2.
         if queued:
             transaction.on_commit(partial(_enqueue_all, queue, queued))
+
+
+def list_notifications(*, recipient: User, unread_only: bool = False) -> QuerySet[Notification]:
+    """This recipient's inbox, newest first (the model's default ordering)."""
+    queryset = Notification.objects.filter(recipient=recipient)
+    if unread_only:
+        queryset = queryset.filter(read_at__isnull=True)
+    return queryset
+
+
+def unread_count(*, recipient: User) -> int:
+    return Notification.objects.filter(recipient=recipient, read_at__isnull=True).count()
+
+
+def mark_read(*, recipient: User, notification_id: int, now: dt.datetime) -> Notification | None:
+    """Mark one notification read, or return None if it is not this recipient's.
+
+    Returning None rather than raising is deliberate: the delivery layer turns it
+    into a 404, which is the same answer a genuinely missing id gets. A 403 here
+    would confirm that someone else's notification id exists — the no-enumeration
+    rule Phase 2 established for organizations.
+
+    Re-marking is a no-op rather than an update, so the original read time
+    survives a double-click or a retried request.
+    """
+    notification = Notification.objects.filter(pk=notification_id, recipient=recipient).first()
+    if notification is None:
+        return None
+    if notification.read_at is None:
+        notification.read_at = now
+        notification.save(update_fields=["read_at"])
+    return notification
+
+
+def mark_all_read(*, recipient: User, now: dt.datetime) -> int:
+    """Mark every unread notification of this recipient read. Returns the count."""
+    return Notification.objects.filter(recipient=recipient, read_at__isnull=True).update(
+        read_at=now
+    )
