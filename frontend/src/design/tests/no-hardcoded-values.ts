@@ -52,6 +52,9 @@ function stripComments(
 
   for (;;) {
     if (inside) {
+      // Known limitation: this is line-based with no string-literal awareness, so a
+      // `/*`-like substring inside a string with no later `*/` in that string could
+      // desynchronize block-comment state (accepted trade-off vs. a full tokenizer).
       const end = rest.indexOf('*/')
       if (end === -1) return { code, insideBlockComment: true }
       rest = rest.slice(end + 2)

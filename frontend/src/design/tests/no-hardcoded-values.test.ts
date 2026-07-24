@@ -74,6 +74,19 @@ describe('no hardcoded design values', () => {
     expect(violations[0]?.line).toBe(3)
   })
 
+  it('still flags a real violation sharing a line with a block comment', () => {
+    // The primary risk case: the stripper must remove only the comment
+    // portion and leave the code portion intact, in both orderings.
+    const fixture = resolve(__dirname, 'fixtures/comment-and-code.css')
+    const violations = scanForHardcodedValues([fixture])
+    const rules = violations.map((v) => v.rule).sort()
+
+    expect(violations).toHaveLength(2)
+    expect(rules).toEqual(['named-scale-literal', 'named-scale-literal'])
+    expect(violations.find((v) => v.line === 2)?.text).toBe('padding: 33px;')
+    expect(violations.find((v) => v.line === 5)?.text).toBe('font-size: 20px;')
+  })
+
   it('does not truncate a URL when stripping `//` comments', () => {
     const fixture = resolve(__dirname, 'fixtures/comment-url.tsx')
     const violations = scanForHardcodedValues([fixture])
