@@ -4,6 +4,9 @@ import { Link, useNavigate } from 'react-router'
 
 import { ApiError, api } from '../../api/client'
 import { useAuth } from '../../auth/AuthProvider'
+import { Alert, Button, Field, Input } from '../../design'
+import { AuthLayout } from './AuthLayout'
+import styles from './AuthLayout.module.css'
 
 export function LoginPage() {
   const { login } = useAuth()
@@ -45,63 +48,61 @@ export function LoginPage() {
   }
 
   return (
-    <main>
-      <h1>Sign in</h1>
-      <form onSubmit={handleSubmit} noValidate>
+    <AuthLayout
+      title="Sign in"
+      footer={
+        <>
+          <Link to="/forgot-password">Forgot your password?</Link>
+          <Link to="/register">Create an account</Link>
+        </>
+      }
+    >
+      <form className={styles.form} onSubmit={handleSubmit} noValidate>
         {error !== null && (
-          <p role="alert" id="login-error">
+          <Alert tone="danger" id="login-error">
             {error}
-          </p>
+          </Alert>
         )}
 
-        <p>
-          <label htmlFor="login-email">Email</label>
-          <input
-            id="login-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            aria-describedby={error === null ? undefined : 'login-error'}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </p>
+        <Field id="login-email" label="Email" required>
+          {(props) => (
+            <Input
+              {...props}
+              name="email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          )}
+        </Field>
 
-        <p>
-          <label htmlFor="login-password">Password</label>
-          <input
-            id="login-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            aria-describedby={error === null ? undefined : 'login-error'}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </p>
+        <Field id="login-password" label="Password" required>
+          {(props) => (
+            <Input
+              {...props}
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          )}
+        </Field>
 
-        <button type="submit" disabled={pending}>
+        <Button type="submit" variant="primary" fullWidth loading={pending}>
           {pending ? 'Signing in…' : 'Sign in'}
-        </button>
+        </Button>
+
+        {unverified && (
+          <>
+            <Button variant="secondary" fullWidth onClick={() => void handleResend()}>
+              Resend the verification email
+            </Button>
+            {resent && <Alert tone="info">If that address needs verifying, a new link is on its way.</Alert>}
+          </>
+        )}
       </form>
-
-      {unverified && (
-        <p>
-          <button type="button" onClick={() => void handleResend()}>
-            Resend the verification email
-          </button>
-          {resent && <span role="status"> If that address needs verifying, a new link is on its way.</span>}
-        </p>
-      )}
-
-      <p>
-        <Link to="/forgot-password">Forgot your password?</Link>
-      </p>
-      <p>
-        <Link to="/register">Create an account</Link>
-      </p>
-    </main>
+    </AuthLayout>
   )
 }

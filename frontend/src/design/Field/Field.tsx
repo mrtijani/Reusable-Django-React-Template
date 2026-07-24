@@ -29,11 +29,12 @@ export function Field({ id, label, hint, error, required, children }: FieldProps
     <div className={styles.field}>
       <label className={styles.label} htmlFor={id}>
         {label}
-        {required === true && (
-          <span className={styles.required} aria-hidden="true">
-            *
-          </span>
-        )}
+        {/* The asterisk is CSS-generated content, not a text node: `getByLabelText`
+            matches on the label element's raw textContent, and a literal "*" text
+            node would corrupt that match (e.g. "Email" no longer equals "Email*").
+            aria-hidden keeps it out of the accessible name too, so screen readers
+            rely on `required` on the control itself, not decorative punctuation. */}
+        {required === true && <span className={styles.required} aria-hidden="true" />}
       </label>
 
       {children({

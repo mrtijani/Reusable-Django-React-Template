@@ -6,6 +6,8 @@ import styles from './Alert.module.css'
 export type AlertTone = 'info' | 'success' | 'warning' | 'danger'
 
 export interface AlertProps {
+  id?: string
+  'data-testid'?: string
   tone?: AlertTone
   title?: ReactNode
   children: ReactNode
@@ -14,9 +16,11 @@ export interface AlertProps {
   onRetry?: () => void
 }
 
-export function Alert({ tone = 'info', title, children, onRetry }: AlertProps) {
+export function Alert({ id, 'data-testid': testId, tone = 'info', title, children, onRetry }: AlertProps) {
   return (
     <div
+      id={id}
+      data-testid={testId}
       className={[styles.alert, styles[tone]].join(' ')}
       // A danger alert interrupts; everything else is polite. Using role=alert
       // for success makes screen readers shout about routine outcomes.

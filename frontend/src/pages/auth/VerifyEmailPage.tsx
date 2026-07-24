@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { ApiError, api } from '../../api/client'
+import { Alert, Skeleton } from '../../design'
+import { AuthLayout } from './AuthLayout'
 
 type State = 'verifying' | 'verified' | 'failed'
 
@@ -44,14 +46,18 @@ export function VerifyEmailPage() {
   }, [token])
 
   return (
-    <main>
-      <h1>Verify your email</h1>
-      {state === 'verifying' && <p role="status">Verifying…</p>}
+    <AuthLayout title="Verify your email">
+      {state === 'verifying' && (
+        <div role="status">
+          <span className="sr-only">Verifying…</span>
+          <Skeleton lines={2} />
+        </div>
+      )}
       {state === 'verified' && (
         <>
-          <p role="status" data-testid="verify-result">
+          <Alert tone="success" data-testid="verify-result">
             Your email address is confirmed. You can sign in now.
-          </p>
+          </Alert>
           <p>
             <Link to="/login">Sign in</Link>
           </p>
@@ -59,15 +65,15 @@ export function VerifyEmailPage() {
       )}
       {state === 'failed' && (
         <>
-          <p role="alert" data-testid="verify-result">
+          <Alert tone="danger" data-testid="verify-result">
             {error}
-          </p>
+          </Alert>
           <p>Verification links are single-use and expire after 24 hours.</p>
           <p>
             <Link to="/login">Back to sign in</Link>
           </p>
         </>
       )}
-    </main>
+    </AuthLayout>
   )
 }

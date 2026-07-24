@@ -15,6 +15,10 @@
   color: var(--danger);
 }
 
+.required::before {
+  content: '*';
+}
+
 .hint {
   font-size: var(--font-size-xs);
   color: var(--text-muted);
