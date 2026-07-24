@@ -41,11 +41,12 @@ from django.utils import timezone
 
 from domains.billing import services as billing_services
 from domains.billing.models import Subscription
+from domains.notifications import catalogue as notification_catalogue
 from domains.organizations.models import Membership
 from domains.organizations.services import OWNER
 from domains.payments import services as payments_services
 from domains.payments.models import Payment
-from integrations.email.queued import QueuedEmailSender
+from integrations.notifications import dispatch_event, org_owner_user
 from integrations.paystack import get_payment_gateway
 
 logger = logging.getLogger(__name__)
@@ -214,23 +215,43 @@ def _renew_one(*, subscription: Subscription, now: dt.datetime, gateway) -> None
 
 
 def _notify_renewal_success(*, organization, subscription: Subscription) -> None:  # type: ignore[no-untyped-def]
-    to = _org_owner_email(organization)
-    if to:
-        QueuedEmailSender().send(
-            to=to,
-            subject="Payment received",
-            body=f"Your renewal for {subscription.plan.name} was successful.",
-        )
+    """Emit the payment-received event for this subscription's current period.
+
+    The key is the subscription plus the period being paid for, so a retried
+    task or an overlapping beat run re-emits the SAME event and the domain
+    dedups it, rather than notifying the owner twice for one payment.
+    """
+    recipient = org_owner_user(organization)
+    if recipient is None:
+        return
+    period_end = subscription.current_period_end
+    key = f"{subscription.pk}:{int(period_end.timestamp()) if period_end else 0}"
+    dispatch_event(
+        event_type=notification_catalogue.PAYMENT_RECEIVED,
+        recipients=[recipient],
+        title="Payment received",
+        body=f"Your renewal for {subscription.plan.name} was successful.",
+        data={"plan": subscription.plan.slug, "subscription_id": subscription.pk},
+        organization=organization,
+        key=key,
+    )
 
 
 def _notify_payment_failed(*, organization, subscription: Subscription) -> None:  # type: ignore[no-untyped-def]
-    to = _org_owner_email(organization)
-    if to:
-        QueuedEmailSender().send(
-            to=to,
-            subject="Payment failed",
-            body=f"We could not renew {subscription.plan.name}. Please update your payment method.",
-        )
+    recipient = org_owner_user(organization)
+    if recipient is None:
+        return
+    period_end = subscription.current_period_end
+    key = f"{subscription.pk}:{int(period_end.timestamp()) if period_end else 0}"
+    dispatch_event(
+        event_type=notification_catalogue.PAYMENT_FAILED,
+        recipients=[recipient],
+        title="Payment failed",
+        body=(f"We could not renew {subscription.plan.name}. Please update your payment method."),
+        data={"plan": subscription.plan.slug, "subscription_id": subscription.pk},
+        organization=organization,
+        key=key,
+    )
 
 
 @shared_task(

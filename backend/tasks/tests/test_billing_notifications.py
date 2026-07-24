@@ -1,0 +1,116 @@
+"""The billing tasks must notify through the pipeline, not by building
+subject/body strings and calling an email sender directly."""
+
+from __future__ import annotations
+
+import datetime as dt
+from unittest import mock
+
+import pytest
+from pytest_django.fixtures import DjangoCaptureOnCommitCallbacks
+
+from domains.accounts.models import User
+from domains.billing.models import Plan, Subscription
+from domains.notifications import catalogue
+from domains.notifications.models import Notification, NotificationDelivery
+from domains.organizations.models import Organization
+from integrations.notifications import dispatch_event, org_owner_user
+from tasks import billing as billing_tasks
+
+pytestmark = pytest.mark.django_db
+
+NOW = dt.datetime(2026, 6, 1, 12, 0, tzinfo=dt.UTC)
+
+
+@pytest.fixture
+def plan() -> Plan:
+    return Plan.objects.create(
+        group="pro",
+        slug="pro-monthly",
+        name="Pro",
+        interval=Plan.Interval.MONTHLY,
+        amount=500000,
+        currency="NGN",
+    )
+
+
+@pytest.fixture
+def subscription(org: Organization, plan: Plan) -> Subscription:
+    return Subscription.objects.create(
+        organization=org,
+        plan=plan,
+        status=Subscription.Status.ACTIVE,
+        current_period_end=NOW,
+    )
+
+
+def test_org_owner_user_returns_the_active_owner(org: Organization, owner: User) -> None:
+    assert org_owner_user(org) == owner
+
+
+def test_dispatch_event_creates_the_notification_and_delivery(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    org: Organization,
+    owner: User,
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        dispatch_event(
+            event_type=catalogue.PAYMENT_FAILED,
+            recipients=[owner],
+            title="Payment failed",
+            body="We could not renew Pro.",
+            organization=org,
+            key="sub-1",
+        )
+
+    assert Notification.objects.filter(recipient=owner).count() == 1
+    assert NotificationDelivery.objects.filter(recipient=owner).count() == 1
+
+
+def test_a_failed_renewal_notifies_through_the_pipeline(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    org: Organization,
+    owner: User,
+    subscription: Subscription,
+) -> None:
+    """No default payment method is treated as a declined charge, so this is the
+    simplest real path to the failure notification."""
+    gateway = mock.MagicMock()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        with mock.patch("tasks.billing.get_payment_gateway", return_value=gateway):
+            billing_tasks.renew_due_subscriptions()
+
+    notification = Notification.objects.get(recipient=owner)
+    assert notification.event_type == catalogue.PAYMENT_FAILED
+    assert notification.category == catalogue.BILLING
+    assert notification.organization == org
+
+
+def test_renewal_notifications_do_not_duplicate_across_reruns(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    org: Organization,
+    owner: User,
+    subscription: Subscription,
+) -> None:
+    """The beat schedule overlaps and tasks retry. The same due period must not
+    produce two notifications — the Phase 3 lesson, applied to messaging."""
+    gateway = mock.MagicMock()
+
+    for _ in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            with mock.patch("tasks.billing.get_payment_gateway", return_value=gateway):
+                billing_tasks.renew_due_subscriptions()
+
+    assert Notification.objects.filter(recipient=owner).count() == 1
+    assert NotificationDelivery.objects.filter(recipient=owner).count() == 1
+
+
+def test_billing_tasks_no_longer_build_email_bodies_directly() -> None:
+    """A guard against the retrofit being silently reverted: the billing task
+    module must not reach for an email sender at all any more."""
+    from pathlib import Path
+
+    source = Path(billing_tasks.__file__).read_text(encoding="utf-8")
+    assert "QueuedEmailSender" not in source
+    assert "EmailSender" not in source
