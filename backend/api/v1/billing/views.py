@@ -51,10 +51,12 @@ from domains.billing import catalogue as billing_catalogue
 from domains.billing import errors as billing_errors
 from domains.billing import services as billing_services
 from domains.billing.models import Plan, Subscription
+from domains.notifications import catalogue as notification_catalogue
 from domains.organizations.models import Organization
 from domains.payments import services as payments_services
 from domains.payments.models import Invoice, Payment
 from integrations.email.queued import QueuedEmailSender
+from integrations.notifications import dispatch_event, org_owner_user
 from integrations.paystack import get_payment_gateway
 
 from .exceptions import (
@@ -497,4 +499,17 @@ class CancelView(CsrfProtectedAPIView):
             now=now,
             at_period_end=form.validated_data["at_period_end"],
         )
+
+        recipient = org_owner_user(organization)
+        if recipient is not None:
+            dispatch_event(
+                event_type=notification_catalogue.SUBSCRIPTION_CANCELED,
+                recipients=[recipient],
+                title="Subscription canceled",
+                body=f"Your {subscription.plan.name} subscription has been canceled.",
+                data={"plan": subscription.plan.slug, "subscription_id": subscription.pk},
+                organization=organization,
+                key=f"{subscription.pk}:canceled",
+            )
+
         return Response(SubscriptionSerializer(_subscription_payload(subscription)).data)

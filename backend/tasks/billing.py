@@ -350,6 +350,26 @@ def _end_trial_one(*, subscription: Subscription, now: dt.datetime, gateway) -> 
         _notify_payment_failed(organization=organization, subscription=subscription)
 
 
+def _notify_subscription_expired(*, organization, subscription: Subscription) -> None:  # type: ignore[no-untyped-def]
+    recipient = org_owner_user(organization)
+    if recipient is None:
+        return
+    dispatch_event(
+        event_type=notification_catalogue.SUBSCRIPTION_EXPIRED,
+        recipients=[recipient],
+        title="Subscription expired",
+        body=(
+            f"Your {subscription.plan.name} subscription has expired. "
+            "Resubscribe to restore access."
+        ),
+        data={"plan": subscription.plan.slug, "subscription_id": subscription.pk},
+        organization=organization,
+        # One expiry per subscription: the terminal state cannot recur, so the
+        # subscription id alone is a stable key.
+        key=f"{subscription.pk}:expired",
+    )
+
+
 @shared_task(
     bind=True,
     name="tasks.billing.expire_past_due_subscriptions",
@@ -366,6 +386,9 @@ def expire_past_due_subscriptions(self) -> None:  # type: ignore[no-untyped-def]
     for subscription in billing_services.subscriptions_in_expired_grace(now=now):
         try:
             billing_services.expire(subscription=subscription, now=now)
+            _notify_subscription_expired(
+                organization=subscription.organization, subscription=subscription
+            )
         except Exception:
             logger.exception("expiry failed for subscription=%s; continuing batch", subscription.pk)
 
@@ -468,3 +491,4 @@ def _reconcile_one(*, payment: Payment, now: dt.datetime, gateway) -> None:  # t
             line_items=[{"description": subscription.plan.name, "amount": finalized.amount}],
             now=now,
         )
+        _notify_renewal_success(organization=organization, subscription=subscription)
