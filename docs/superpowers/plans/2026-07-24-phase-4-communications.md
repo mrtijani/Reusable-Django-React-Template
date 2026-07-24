@@ -3498,6 +3498,235 @@ git commit -m "feat: remind organization owners of upcoming subscription renewal
 
 ---
 
+## Task 12b: Sweep stranded PENDING deliveries
+
+> **Added during execution**, from Task 4's review. `emit` commits a `NotificationDelivery` as
+> `PENDING` and schedules the enqueue via `transaction.on_commit`. If the process dies between
+> COMMIT and the callback firing — or the broker is unreachable when it fires — the row is
+> committed but never enqueued, and **no later `emit` recovers it**: `get_or_create` returns
+> `created=False`, so the `if created` guard skips it forever. `on_commit` provides ordering,
+> not durability. This is the same class of gap as Phase 3's `reconcile`, which shipped only
+> flipping stale payments to FAILED and never activated a subscription whose webhook never
+> arrived. A sweep is the established mitigation in this codebase.
+
+**Files:**
+- Modify: `backend/tasks/notifications.py` (add `sweep_stranded_deliveries`)
+- Modify: `backend/config/settings/base.py` (`NOTIFY_DELIVERY_STALE_AFTER_MINUTES`)
+- Modify: `backend/config/celery.py` (beat schedule)
+- Modify: `.env.example`
+- Test: `backend/tasks/tests/test_delivery_sweep.py`
+
+**Interfaces:**
+- Consumes: Task 2 `NotificationDelivery`, Task 7 `CeleryDeliveryQueue`.
+- Produces: Celery task `tasks.notifications.sweep_stranded_deliveries`.
+
+- [ ] **Step 1: Write the failing test**
+
+`backend/tasks/tests/test_delivery_sweep.py`:
+
+```python
+"""A delivery that commits but is never enqueued must not be stranded forever.
+
+on_commit guarantees ORDERING (the worker never sees an invisible row), not
+DURABILITY (the callback still has to actually run). A process killed between
+COMMIT and callback, or a broker outage at callback time, leaves a PENDING row
+that no subsequent emit will ever re-enqueue, because get_or_create reports
+created=False and emit only enqueues newly created deliveries.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from unittest import mock
+
+import pytest
+from django.test import override_settings
+from django.utils import timezone
+
+from domains.accounts.models import User
+from domains.notifications import catalogue
+from domains.notifications.models import NotificationDelivery
+from domains.organizations.tests.conftest import org, owner  # noqa: F401  (fixtures)
+from tasks.notifications import sweep_stranded_deliveries
+
+pytestmark = pytest.mark.django_db
+
+
+def make_delivery(
+    recipient: User, key: str, *, status: str, age_minutes: int
+) -> NotificationDelivery:
+    delivery = NotificationDelivery.objects.create(
+        recipient=recipient,
+        category=catalogue.BILLING,
+        event_type=catalogue.PAYMENT_FAILED,
+        channel=catalogue.EMAIL,
+        status=status,
+        subject="Payment failed",
+        context={"title": "Payment failed", "body": "b", "data": {}, "organization_name": ""},
+        dedup_key=f"billing.payment_failed:{recipient.pk}:email:{key}",
+    )
+    # created_at has a default, so age it with an explicit UPDATE.
+    NotificationDelivery.objects.filter(pk=delivery.pk).update(
+        created_at=timezone.now() - dt.timedelta(minutes=age_minutes)
+    )
+    delivery.refresh_from_db()
+    return delivery
+
+
+@override_settings(NOTIFY_DELIVERY_STALE_AFTER_MINUTES=15)
+def test_a_stale_pending_delivery_is_re_enqueued(owner: User) -> None:
+    stranded = make_delivery(
+        owner, "stranded", status=NotificationDelivery.Status.PENDING, age_minutes=60
+    )
+
+    with mock.patch("tasks.notifications.CeleryDeliveryQueue") as queue_class:
+        sweep_stranded_deliveries()
+
+    queue_class.return_value.enqueue.assert_called_once_with(delivery_id=stranded.pk)
+
+
+@override_settings(NOTIFY_DELIVERY_STALE_AFTER_MINUTES=15)
+def test_a_recent_pending_delivery_is_left_alone(owner: User) -> None:
+    """It was almost certainly enqueued moments ago and is simply queued.
+    Sweeping it would double-send every notification the system emits."""
+    make_delivery(owner, "recent", status=NotificationDelivery.Status.PENDING, age_minutes=1)
+
+    with mock.patch("tasks.notifications.CeleryDeliveryQueue") as queue_class:
+        sweep_stranded_deliveries()
+
+    queue_class.return_value.enqueue.assert_not_called()
+
+
+@override_settings(NOTIFY_DELIVERY_STALE_AFTER_MINUTES=15)
+@pytest.mark.parametrize(
+    "status", [NotificationDelivery.Status.SENT, NotificationDelivery.Status.FAILED]
+)
+def test_terminal_deliveries_are_never_swept(owner: User, status: str) -> None:
+    make_delivery(owner, f"terminal-{status}", status=status, age_minutes=60)
+
+    with mock.patch("tasks.notifications.CeleryDeliveryQueue") as queue_class:
+        sweep_stranded_deliveries()
+
+    queue_class.return_value.enqueue.assert_not_called()
+
+
+@override_settings(NOTIFY_DELIVERY_STALE_AFTER_MINUTES=15)
+def test_one_bad_delivery_does_not_abort_the_batch(owner: User) -> None:
+    """One organization's bad state must not stop every other delivery in the
+    same run — the two-level error handling tasks/billing.py established."""
+    first = make_delivery(
+        owner, "first", status=NotificationDelivery.Status.PENDING, age_minutes=60
+    )
+    second = make_delivery(
+        owner, "second", status=NotificationDelivery.Status.PENDING, age_minutes=60
+    )
+
+    with mock.patch("tasks.notifications.CeleryDeliveryQueue") as queue_class:
+        queue_class.return_value.enqueue.side_effect = [RuntimeError("broker down"), None]
+        sweep_stranded_deliveries()
+
+    assert queue_class.return_value.enqueue.call_count == 2
+    enqueued = {call.kwargs["delivery_id"] for call in queue_class.return_value.enqueue.mock_calls}
+    assert enqueued == {first.pk, second.pk}
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `docker compose exec backend pytest tasks/tests/test_delivery_sweep.py -v`
+Expected: FAIL — `ImportError: cannot import name 'sweep_stranded_deliveries'`
+
+- [ ] **Step 3: Add the setting**
+
+In `backend/config/settings/base.py`, in the Notifications block added by Task 12:
+
+```python
+# A delivery still PENDING this long after being written was almost certainly
+# never enqueued: its on_commit callback did not run (process killed between
+# COMMIT and callback) or the broker was unreachable when it did. The sweep
+# re-enqueues it. Mirrors RECONCILE_PENDING_AFTER_MINUTES in the billing block.
+NOTIFY_DELIVERY_STALE_AFTER_MINUTES = env.int("NOTIFY_DELIVERY_STALE_AFTER_MINUTES", default=15)
+```
+
+- [ ] **Step 4: Write the sweep task**
+
+Append to `backend/tasks/notifications.py` (import `CeleryDeliveryQueue` at module scope so
+the test can patch `tasks.notifications.CeleryDeliveryQueue`):
+
+```python
+@shared_task(
+    bind=True,
+    name="tasks.notifications.sweep_stranded_deliveries",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=5,
+)
+def sweep_stranded_deliveries(self: Any) -> None:
+    """Re-enqueue deliveries that were committed but never handed to the broker.
+
+    Safe to run repeatedly: deliver_notification returns immediately when the
+    delivery is already SENT, so re-enqueuing a delivery that was in fact queued
+    all along costs one no-op task rather than a duplicate email. That is why
+    this can sweep on a plain age cutoff without tracking enqueue attempts.
+
+    Only PENDING rows are candidates — SENT and FAILED are terminal, and
+    re-enqueuing a FAILED delivery would silently resurrect a message the retry
+    policy already gave up on.
+    """
+    cutoff = timezone.now() - dt.timedelta(minutes=settings.NOTIFY_DELIVERY_STALE_AFTER_MINUTES)
+    queue = CeleryDeliveryQueue()
+
+    stranded = NotificationDelivery.objects.filter(
+        status=NotificationDelivery.Status.PENDING, created_at__lte=cutoff
+    )
+
+    for delivery in stranded:
+        try:
+            queue.enqueue(delivery_id=delivery.pk)
+        except Exception:
+            # Per-delivery: logged, does not abort the batch. A systemic failure
+            # (the queryset itself) still propagates into autoretry.
+            logger.exception(
+                "re-enqueue failed for stranded delivery=%s; continuing batch", delivery.pk
+            )
+```
+
+- [ ] **Step 5: Schedule it**
+
+In `backend/config/celery.py`, add to `app.conf.beat_schedule`:
+
+```python
+    "notifications-sweep-stranded-deliveries": {
+        "task": "tasks.notifications.sweep_stranded_deliveries",
+        "schedule": 900.0,
+    },
+```
+
+- [ ] **Step 6: Document the variable**
+
+In `.env.example`, under the Notifications section:
+
+```bash
+# How long a delivery may sit PENDING before the sweep assumes its enqueue was
+# lost and re-sends it to the broker. Read by celery-beat and celery-worker.
+NOTIFY_DELIVERY_STALE_AFTER_MINUTES=15
+```
+
+- [ ] **Step 7: Run tests to verify they pass**
+
+Run: `docker compose exec backend pytest tasks/tests/test_delivery_sweep.py -v`
+Expected: PASS — 5 passed (the terminal-status test is parametrized over SENT and FAILED)
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add backend/tasks/notifications.py backend/config/ .env.example backend/tasks/tests/test_delivery_sweep.py
+git commit -m "feat: sweep notification deliveries whose enqueue was lost"
+```
+
+---
+
 ## Task 13: The DEBUG-only demo emit command
 
 **Files:**
