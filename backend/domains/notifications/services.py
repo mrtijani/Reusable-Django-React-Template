@@ -3,19 +3,26 @@
 This module decides. The delivery layer (tasks/, integrations/) renders and
 sends; it makes no decision about whether a message should exist.
 
-It imports django.db and django.utils only — never celery, never django.template,
-never integrations. Outbound delivery leaves this module through the DeliveryQueue
+It imports django.db only — never celery, never django.template, never
+integrations. Outbound delivery leaves this module through the DeliveryQueue
 port in ports.py, which the delivery layer implements.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+from collections.abc import Sequence
+from functools import partial
 from typing import Any
 
+from django.db import transaction
+
 from domains.accounts.models import User
+from domains.organizations.models import Organization
 
 from . import catalogue
-from .models import NotificationPreference
+from .models import Notification, NotificationDelivery, NotificationPreference
+from .ports import DeliveryQueue
 
 
 def channel_enabled(*, recipient: User, category: str, channel: str) -> bool:
@@ -72,3 +79,103 @@ def preferences_matrix(*, recipient: User) -> list[dict[str, Any]]:
         }
         for category, spec in sorted(catalogue.CATEGORIES.items())
     ]
+
+
+def _notification_key(*, event_type: str, recipient: User, key: str) -> str:
+    return f"{event_type}:{recipient.pk}:{key}"
+
+
+def _delivery_key(*, event_type: str, recipient: User, channel: str, key: str) -> str:
+    return f"{event_type}:{recipient.pk}:{channel}:{key}"
+
+
+def _enqueue_all(queue: DeliveryQueue, delivery_ids: list[int]) -> None:
+    for delivery_id in delivery_ids:
+        queue.enqueue(delivery_id=delivery_id)
+
+
+def emit(
+    *,
+    event_type: str,
+    recipients: Sequence[User],
+    title: str,
+    key: str,
+    queue: DeliveryQueue,
+    now: dt.datetime,
+    body: str = "",
+    data: dict[str, Any] | None = None,
+    organization: Organization | None = None,
+) -> None:
+    """Fan one event out to its recipients across every enabled channel.
+
+    `key` is the caller's stable identifier for THIS occurrence — a subscription
+    id plus the period being renewed, a payment reference, an announcement slug.
+    It must be the same string on a retry and different for a genuinely new
+    occurrence, because it is what makes this call idempotent: re-emitting
+    creates no second inbox item and re-enqueues no second email.
+
+    Recipients are passed in, not resolved here: the caller has the org context
+    (which member is the owner, who holds billing.manage) and resolving it here
+    would couple the notification core to every other domain's models.
+    """
+    category = catalogue.category_of(event_type)
+    payload = dict(data or {})
+    context = {
+        "title": title,
+        "body": body,
+        "data": payload,
+        "organization_name": organization.name if organization is not None else "",
+    }
+
+    queued: list[int] = []
+
+    with transaction.atomic():
+        for recipient in recipients:
+            if channel_enabled(recipient=recipient, category=category, channel=catalogue.IN_APP):
+                Notification.objects.get_or_create(
+                    dedup_key=_notification_key(
+                        event_type=event_type, recipient=recipient, key=key
+                    ),
+                    defaults={
+                        "recipient": recipient,
+                        "organization": organization,
+                        "category": category,
+                        "event_type": event_type,
+                        "title": title,
+                        "body": body,
+                        "data": payload,
+                        "created_at": now,
+                    },
+                )
+
+            if channel_enabled(recipient=recipient, category=category, channel=catalogue.EMAIL):
+                delivery, created = NotificationDelivery.objects.get_or_create(
+                    dedup_key=_delivery_key(
+                        event_type=event_type,
+                        recipient=recipient,
+                        channel=catalogue.EMAIL,
+                        key=key,
+                    ),
+                    defaults={
+                        "recipient": recipient,
+                        "organization": organization,
+                        "category": category,
+                        "event_type": event_type,
+                        "channel": catalogue.EMAIL,
+                        "status": NotificationDelivery.Status.PENDING,
+                        "subject": title,
+                        "context": context,
+                        "created_at": now,
+                    },
+                )
+                # Only a NEWLY created delivery is scheduled. An existing row is
+                # either already queued or already sent; re-enqueuing it would
+                # be the duplicate this whole key scheme exists to prevent.
+                if created:
+                    queued.append(delivery.pk)
+
+        # Deferred to commit, NOT called here: a worker that picks the task up
+        # while this transaction is still open queries for a row it cannot see
+        # yet and reports a delivery that "does not exist". See spec Amendment 2.
+        if queued:
+            transaction.on_commit(partial(_enqueue_all, queue, queued))
