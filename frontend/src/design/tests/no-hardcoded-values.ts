@@ -30,13 +30,64 @@ const ALLOW = /design-token-exempt:/
 /** Media queries must repeat breakpoint numbers — CSS @media cannot read var(). */
 const MEDIA = /^\s*@(media|container)\b/
 
+/** A `//` not immediately preceded by `:` (so `https://…` survives). */
+const LINE_COMMENT = /(^|[^:])\/\/.*$/
+
+/**
+ * Strips comment content from a line so the rule regexes only ever see code.
+ *
+ * Block comments (`/* … *\/`) can span multiple lines, so callers must track
+ * `insideBlockComment` across the lines of a single file and pass it in/out.
+ * Line comments (`//`) only apply outside CSS, since `//` is not a CSS
+ * comment marker.
+ */
+function stripComments(
+  text: string,
+  insideBlockComment: boolean,
+  supportsLineComments: boolean,
+): { code: string; insideBlockComment: boolean } {
+  let code = ''
+  let rest = text
+  let inside = insideBlockComment
+
+  for (;;) {
+    if (inside) {
+      const end = rest.indexOf('*/')
+      if (end === -1) return { code, insideBlockComment: true }
+      rest = rest.slice(end + 2)
+      inside = false
+      continue
+    }
+
+    const start = rest.indexOf('/*')
+    if (start === -1) {
+      code += rest
+      break
+    }
+    code += rest.slice(0, start)
+    rest = rest.slice(start + 2)
+    inside = true
+  }
+
+  if (supportsLineComments) code = code.replace(LINE_COMMENT, '$1')
+
+  return { code, insideBlockComment: inside }
+}
+
 export function scanForHardcodedValues(files: string[]): Violation[] {
   const violations: Violation[] = []
 
   for (const file of files) {
+    const supportsLineComments = !file.endsWith('.css')
+    let insideBlockComment = false
     const lines = readFileSync(file, 'utf8').split('\n')
-    lines.forEach((text, index) => {
-      if (ALLOW.test(text) || MEDIA.test(text)) return
+
+    lines.forEach((rawText, index) => {
+      const stripped = stripComments(rawText, insideBlockComment, supportsLineComments)
+      insideBlockComment = stripped.insideBlockComment
+      const text = stripped.code
+
+      if (ALLOW.test(rawText) || MEDIA.test(text)) return
 
       const line = index + 1
       if (HEX.test(text)) violations.push({ file, line, text: text.trim(), rule: 'hex-colour' })

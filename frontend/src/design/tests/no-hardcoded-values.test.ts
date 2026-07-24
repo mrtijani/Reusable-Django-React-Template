@@ -55,4 +55,37 @@ describe('no hardcoded design values', () => {
     const clean = resolve(__dirname, 'fixtures/clean.css')
     expect(scanForHardcodedValues([clean])).toEqual([])
   })
+
+  it('ignores a scale/hex value inside a single-line block comment', () => {
+    const fixture = resolve(__dirname, 'fixtures/comment-block.css')
+    expect(scanForHardcodedValues([fixture])).toEqual([])
+  })
+
+  it('ignores scale/hex values inside a multi-line block comment', () => {
+    const fixture = resolve(__dirname, 'fixtures/comment-multiline.css')
+    expect(scanForHardcodedValues([fixture])).toEqual([])
+  })
+
+  it('ignores a scale value inside a `//` line comment but still catches real code', () => {
+    const fixture = resolve(__dirname, 'fixtures/comment-line.tsx')
+    const violations = scanForHardcodedValues([fixture])
+    expect(violations).toHaveLength(1)
+    expect(violations[0]?.rule).toBe('named-scale-literal')
+    expect(violations[0]?.line).toBe(3)
+  })
+
+  it('does not truncate a URL when stripping `//` comments', () => {
+    const fixture = resolve(__dirname, 'fixtures/comment-url.tsx')
+    const violations = scanForHardcodedValues([fixture])
+    // The `//` in `https://` must survive stripping (it is preceded by `:`),
+    // so the line is scanned in full. The hex-looking `#aabbcc` fragment
+    // inside the URL string is then a residual, documented false positive
+    // of the hex-colour rule — string-literal content is out of scope for
+    // these CSS-oriented rules. What this test guards against is the `//`
+    // rule eating the scheme and silently hiding the rest of the line.
+    expect(violations).toEqual([
+      { file: fixture, line: 1, text: violations[0]?.text, rule: 'hex-colour' },
+    ])
+    expect(violations[0]?.text).toContain('https://example.com')
+  })
 })

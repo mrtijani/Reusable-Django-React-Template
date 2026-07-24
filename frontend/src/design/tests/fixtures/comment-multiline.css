@@ -1,0 +1,8 @@
+.a {
+  color: var(--text-primary);
+  /*
+   * Historically this rule used font-size: 14px;
+   * and a literal colour of #abcdef before tokens existed.
+   */
+  padding: var(--space-2);
+}
