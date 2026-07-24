@@ -14,6 +14,7 @@ from typing import cast
 
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
+from rest_framework.exceptions import NotFound
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -77,7 +78,7 @@ class MarkReadView(CsrfProtectedAPIView):
         if notification is None:
             # 404 for "not yours" as well as "does not exist": a 403 would
             # confirm the id belongs to somebody.
-            return Response({"error": {"code": "not_found", "message": "Not found."}}, status=404)
+            raise NotFound("Not found.")
         return Response(NotificationSerializer(notification).data)
 
 

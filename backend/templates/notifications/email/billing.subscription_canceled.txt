@@ -1,3 +1,4 @@
+{% autoescape off %}
 {{ title }}
 
 {{ body }}
@@ -6,3 +7,4 @@ You can resubscribe at any time from your billing settings.
 {% if organization_name %}
 Sent regarding {{ organization_name }}.
 {% endif %}
+{% endautoescape %}

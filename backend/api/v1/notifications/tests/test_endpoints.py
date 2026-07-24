@@ -69,6 +69,21 @@ def test_list_can_filter_to_unread(client: APIClient, user: User) -> None:
     assert [row["title"] for row in response.data["results"]] == ["Announcement unread"]
 
 
+def test_list_unread_zero_is_not_treated_as_falsy(client: APIClient, user: User) -> None:
+    """Only the literal string "true" filters to unread. A future refactor to a
+    truthy check would make "0" mean False and silently start hiding read
+    notifications — this pins that "0" is not special-cased either way."""
+    make(user, "unread")
+    make(user, "read", read=True)
+
+    response = client.get("/api/v1/notifications/?unread=0")
+
+    assert {row["title"] for row in response.data["results"]} == {
+        "Announcement unread",
+        "Announcement read",
+    }
+
+
 def test_unread_count_counts_only_the_caller(client: APIClient, user: User, other: User) -> None:
     make(user, "a")
     make(user, "b")

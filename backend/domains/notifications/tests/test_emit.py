@@ -155,6 +155,35 @@ def test_fan_out_reaches_every_recipient_independently(
     assert len(queue.enqueued) == 2, "each recipient's delivery is enqueued independently"
 
 
+def test_an_overlong_title_is_truncated_not_raised(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    owner: User,
+    org: Organization,
+) -> None:
+    """Notification.title (200) and NotificationDelivery.subject (255) both
+    cap the same caller-supplied title. A plan or organization name pushing it
+    past 200 chars must be truncated, not raise a DataError inside the
+    caller's transaction."""
+    queue = FakeQueue()
+    long_title = "x" * 500
+
+    with django_capture_on_commit_callbacks(execute=True):
+        services.emit(
+            event_type=catalogue.PAYMENT_FAILED,
+            recipients=[owner],
+            title=long_title,
+            organization=org,
+            key="sub-1",
+            queue=queue,
+            now=NOW,
+        )
+
+    notification = Notification.objects.get(recipient=owner)
+    delivery = NotificationDelivery.objects.get(recipient=owner)
+    assert len(notification.title) == 200
+    assert delivery.subject == notification.title
+
+
 def test_emit_rejects_an_event_that_is_not_in_the_catalogue(owner: User) -> None:
     with pytest.raises(catalogue.UnknownEvent):
         services.emit(
@@ -183,6 +212,41 @@ def test_delivery_carries_the_render_context(
     assert context["body"] == "We could not renew Pro."
     assert context["data"] == {"plan": "pro"}
     assert context["organization_name"] == org.name
+
+
+def test_a_new_catalogue_channel_produces_a_delivery_row(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    owner: User,
+    org: Organization,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A channel added to catalogue.CHANNELS must be treated as outbound by
+    emit() without a matching new `if` branch — otherwise it silently does
+    nothing at emit time despite passing test_catalogue.py."""
+    from types import MappingProxyType
+
+    monkeypatch.setattr(catalogue, "CHANNELS", frozenset(catalogue.CHANNELS | {"sms"}))
+    monkeypatch.setattr(
+        catalogue,
+        "CATEGORIES",
+        MappingProxyType(
+            {
+                category: catalogue.CategorySpec(
+                    label=spec.label,
+                    defaults=MappingProxyType({**spec.defaults, "sms": True}),
+                )
+                for category, spec in catalogue.CATEGORIES.items()
+            }
+        ),
+    )
+
+    queue = FakeQueue()
+    with django_capture_on_commit_callbacks(execute=True):
+        emit_payment_failed(owner, org, queue, key="sub-1")
+
+    sms_delivery = NotificationDelivery.objects.get(recipient=owner, channel="sms")
+    assert sms_delivery.status == NotificationDelivery.Status.PENDING
+    assert sms_delivery.pk in queue.enqueued
 
 
 def test_nothing_is_enqueued_before_the_transaction_commits(

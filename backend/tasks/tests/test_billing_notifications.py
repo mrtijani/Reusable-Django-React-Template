@@ -136,11 +136,28 @@ def test_notifying_twice_for_the_same_period_creates_one_notification(
     assert NotificationDelivery.objects.filter(recipient=owner).count() == 1
 
 
-def test_billing_tasks_no_longer_build_email_bodies_directly() -> None:
-    """A guard against the retrofit being silently reverted: the billing task
-    module must not reach for an email sender at all any more."""
+def test_billing_modules_no_longer_build_email_bodies_directly() -> None:
+    """A guard against the retrofit being silently reverted anywhere in billing.
+
+    Scoped to `tasks/billing.py` alone once, which is exactly the gap that let
+    api/v1/billing/views.py keep sending a raw, preference-bypassing email
+    straight through the checkout-verify path undetected: every billing-related
+    module that can emit a notification must be scanned, not just one of them.
+
+    Read by FILE PATH rather than imported: tasks/ must not import api/ (the
+    layering contract tests/test_architecture.py enforces applies to test
+    modules too), so this reaches the source as text instead.
+    """
     from pathlib import Path
 
-    source = Path(billing_tasks.__file__).read_text(encoding="utf-8")
-    assert "QueuedEmailSender" not in source
-    assert "EmailSender" not in source
+    backend_root = Path(billing_tasks.__file__).resolve().parents[1]
+    paths = [
+        Path(billing_tasks.__file__),
+        backend_root / "api" / "v1" / "billing" / "views.py",
+        backend_root / "api" / "v1" / "billing" / "webhook.py",
+    ]
+
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        assert "QueuedEmailSender" not in source, f"{path} builds a raw email directly"
+        assert "EmailSender" not in source, f"{path} builds a raw email directly"

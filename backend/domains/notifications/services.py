@@ -82,6 +82,11 @@ def preferences_matrix(*, recipient: User) -> list[dict[str, Any]]:
     ]
 
 
+# The tighter of Notification.title's (200) and NotificationDelivery.subject's
+# (255) max_length, since emit() writes the same string to both.
+_TITLE_MAX_LENGTH = 200
+
+
 def _notification_key(*, event_type: str, recipient: User, key: str) -> str:
     return f"{event_type}:{recipient.pk}:{key}"
 
@@ -118,7 +123,17 @@ def emit(
     Recipients are passed in, not resolved here: the caller has the org context
     (which member is the owner, who holds billing.manage) and resolving it here
     would couple the notification core to every other domain's models.
+
+    `title` is truncated to fit rather than raising: it lands in two columns
+    with different limits — Notification.title (200) and
+    NotificationDelivery.subject (255) — and a caller-supplied string
+    (interpolating a plan or organization name) overrunning either must not
+    blow up the transaction the caller is inside. Truncating to the tighter
+    of the two limits keeps the one string identical across both surfaces,
+    which is the same "one string, two surfaces" contract the subject/title
+    reuse already relies on.
     """
+    title = title[:_TITLE_MAX_LENGTH]
     category = catalogue.category_of(event_type)
     payload = dict(data or {})
     context = {
@@ -132,29 +147,39 @@ def emit(
 
     with transaction.atomic():
         for recipient in recipients:
-            if channel_enabled(recipient=recipient, category=category, channel=catalogue.IN_APP):
-                Notification.objects.get_or_create(
-                    dedup_key=_notification_key(
-                        event_type=event_type, recipient=recipient, key=key
-                    ),
-                    defaults={
-                        "recipient": recipient,
-                        "organization": organization,
-                        "category": category,
-                        "event_type": event_type,
-                        "title": title,
-                        "body": body,
-                        "data": payload,
-                        "created_at": now,
-                    },
-                )
+            for channel in catalogue.CHANNELS:
+                if not channel_enabled(recipient=recipient, category=category, channel=channel):
+                    continue
 
-            if channel_enabled(recipient=recipient, category=category, channel=catalogue.EMAIL):
+                if channel == catalogue.IN_APP:
+                    # The in-app channel writes a Notification directly: the row
+                    # IS the delivery record, there is nothing to send out.
+                    Notification.objects.get_or_create(
+                        dedup_key=_notification_key(
+                            event_type=event_type, recipient=recipient, key=key
+                        ),
+                        defaults={
+                            "recipient": recipient,
+                            "organization": organization,
+                            "category": category,
+                            "event_type": event_type,
+                            "title": title,
+                            "body": body,
+                            "data": payload,
+                            "created_at": now,
+                        },
+                    )
+                    continue
+
+                # Every other enabled channel is outbound: it gets a tracked
+                # NotificationDelivery row on that channel. Today that is only
+                # EMAIL, but adding a channel to catalogue.CHANNELS is enough
+                # for it to be produced here — no second branch to remember.
                 delivery, created = NotificationDelivery.objects.get_or_create(
                     dedup_key=_delivery_key(
                         event_type=event_type,
                         recipient=recipient,
-                        channel=catalogue.EMAIL,
+                        channel=channel,
                         key=key,
                     ),
                     defaults={
@@ -162,7 +187,7 @@ def emit(
                         "organization": organization,
                         "category": category,
                         "event_type": event_type,
-                        "channel": catalogue.EMAIL,
+                        "channel": channel,
                         "status": NotificationDelivery.Status.PENDING,
                         "subject": title,
                         "context": context,

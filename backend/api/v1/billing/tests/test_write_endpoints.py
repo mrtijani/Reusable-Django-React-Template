@@ -24,8 +24,12 @@ from unittest import mock
 import pytest
 from rest_framework.test import APIClient
 
+from domains.accounts.models import User
 from domains.billing import services as billing_services
 from domains.billing.models import Plan, Subscription
+from domains.notifications import catalogue as notification_catalogue
+from domains.notifications import services as notification_services
+from domains.notifications.models import Notification, NotificationDelivery
 from domains.organizations.models import Organization
 from domains.payments import services as payments_services
 from domains.payments.models import Payment
@@ -237,6 +241,49 @@ def test_verify_failed_charge_marks_payment_failed_and_leaves_subscription_incom
     assert payment.failure_reason == "declined"
     sub = Subscription.objects.get(organization=org)
     assert sub.status == Subscription.Status.INCOMPLETE
+
+
+def test_verify_activation_notifies_through_the_pipeline_and_respects_preferences(
+    client_owner: APIClient, org: Organization, owner: User, plan: Plan, gateway: FakePaymentGateway
+) -> None:
+    """The verify path must go through dispatch_event exactly like the webhook:
+    a recipient who disabled billing->email gets no NotificationDelivery (so no
+    raw, preference-bypassing email either) but still gets the in-app row."""
+    notification_services.set_preference(
+        recipient=owner,
+        category=notification_catalogue.BILLING,
+        channel=notification_catalogue.EMAIL,
+        enabled=False,
+    )
+
+    checkout = _checkout(client_owner, org, "pro-m")
+    reference = checkout.json()["reference"]
+
+    resp = _verify(client_owner, org, reference)
+
+    assert resp.status_code == 200
+    assert Notification.objects.filter(
+        recipient=owner, event_type=notification_catalogue.PAYMENT_RECEIVED
+    ).exists(), "the in-app notification must still be created"
+    assert not NotificationDelivery.objects.filter(recipient=owner).exists(), (
+        "billing->email is disabled: no delivery row means no email, raw or otherwise"
+    )
+
+
+def test_verify_activation_shares_the_webhooks_dedup_key(
+    client_owner: APIClient, org: Organization, owner: User, plan: Plan, gateway: FakePaymentGateway
+) -> None:
+    """Verify and the webhook must dedup against EACH OTHER, not just rely on
+    the subscription's own INCOMPLETE guard: same subscription + provider
+    reference must produce exactly one delivery even if both paths fire."""
+    checkout = _checkout(client_owner, org, "pro-m")
+    reference = checkout.json()["reference"]
+
+    _verify(client_owner, org, reference)
+
+    payment = Payment.objects.get(organization=org, provider_reference=reference)
+    delivery = NotificationDelivery.objects.get(recipient=owner)
+    assert delivery.dedup_key.endswith(f"{payment.subscription_id}:{payment.provider_reference}")
 
 
 def test_verify_unknown_reference_is_404(

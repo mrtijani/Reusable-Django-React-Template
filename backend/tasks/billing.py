@@ -386,11 +386,20 @@ def expire_past_due_subscriptions(self) -> None:  # type: ignore[no-untyped-def]
     for subscription in billing_services.subscriptions_in_expired_grace(now=now):
         try:
             billing_services.expire(subscription=subscription, now=now)
+        except Exception:
+            logger.exception("expiry failed for subscription=%s; continuing batch", subscription.pk)
+            continue
+
+        try:
             _notify_subscription_expired(
                 organization=subscription.organization, subscription=subscription
             )
         except Exception:
-            logger.exception("expiry failed for subscription=%s; continuing batch", subscription.pk)
+            logger.exception(
+                "expiry notification failed for subscription=%s (expiry itself succeeded); "
+                "continuing batch",
+                subscription.pk,
+            )
 
 
 @shared_task(

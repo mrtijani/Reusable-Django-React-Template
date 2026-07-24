@@ -16,7 +16,6 @@ from typing import Any
 
 from celery import shared_task
 from django.conf import settings
-from django.db.models import F
 from django.template.loader import render_to_string
 from django.utils import timezone
 
@@ -64,6 +63,21 @@ def deliver_notification(self: Any, delivery_id: int) -> None:
         )
         return
 
+    # Optimistic compare-and-set claim: two executions of the same delivery
+    # (a redelivered task racing the stranded-delivery sweep, or two workers)
+    # both read PENDING/attempts=N here. The database serializes the two
+    # UPDATEs, so exactly one gets rowcount 1 and proceeds; the other gets 0
+    # and returns without ever calling send(). This is what closes the gap the
+    # plain status read above cannot: PENDING is also true of a delivery that
+    # is already sitting in the broker's queue, about to be sent.
+    claimed = NotificationDelivery.objects.filter(
+        pk=delivery.pk,
+        status=NotificationDelivery.Status.PENDING,
+        attempts=delivery.attempts,
+    ).update(attempts=delivery.attempts + 1)
+    if not claimed:
+        return
+
     try:
         text = render_to_string(f"notifications/email/{delivery.event_type}.txt", delivery.context)
         html = render_to_string(f"notifications/email/{delivery.event_type}.html", delivery.context)
@@ -75,11 +89,11 @@ def deliver_notification(self: Any, delivery_id: int) -> None:
         )
     except Exception as exc:
         # Record the attempt before re-raising, so a delivery that is failing
-        # repeatedly is visible on the row and not only in the log.
+        # repeatedly is visible on the row and not only in the log. The claim
+        # above already incremented `attempts`, so this must not do it again.
         retries = self.request.retries or 0
         terminal = retries >= self.max_retries
         NotificationDelivery.objects.filter(pk=delivery.pk).update(
-            attempts=F("attempts") + 1,
             error=str(exc)[:1000],
             status=(
                 NotificationDelivery.Status.FAILED
@@ -102,7 +116,6 @@ def deliver_notification(self: Any, delivery_id: int) -> None:
     NotificationDelivery.objects.filter(pk=delivery.pk).update(
         status=NotificationDelivery.Status.SENT,
         sent_at=timezone.now(),
-        attempts=F("attempts") + 1,
         error="",
     )
 

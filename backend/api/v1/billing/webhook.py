@@ -35,8 +35,6 @@ from api.v1.errors import CodedAPIException
 from domains.billing import services as billing_services
 from domains.billing.models import Subscription
 from domains.notifications import catalogue as notification_catalogue
-from domains.organizations.models import Membership, Organization
-from domains.organizations.services import OWNER
 from domains.payments import services as payments_services
 from domains.payments.models import Payment
 from domains.payments.ports import ChargeResult
@@ -224,21 +222,3 @@ def _handle_charge_failed(*, data: dict, now: dt.datetime) -> None:
         failure_reason=failure_reason,
         now=now,
     )
-
-
-def _org_owner_email(organization: Organization) -> str:
-    """Best-effort recipient for the payment-received email.
-
-    The webhook has no authenticated caller to address (unlike VerifyView,
-    which emails the request's own user), so this reaches for the
-    organization's owner membership instead. Missing entirely is tolerated —
-    the email is a nicety, not part of the idempotency contract.
-    """
-    membership = (
-        Membership.objects.filter(
-            organization=organization, role__name=OWNER, status=Membership.Status.ACTIVE
-        )
-        .select_related("user")
-        .first()
-    )
-    return membership.user.email if membership else ""
