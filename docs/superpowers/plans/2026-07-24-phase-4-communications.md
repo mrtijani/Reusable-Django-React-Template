@@ -82,7 +82,8 @@ implicitly include this section.**
 | `backend/domains/notifications/tests/*` | domain tests + fixtures |
 | `backend/domains/notifications/management/commands/emit_demo_notification.py` | DEBUG-only e2e trigger |
 | `backend/integrations/notifications/{__init__,queue}.py` | `CeleryDeliveryQueue` |
-| `backend/tasks/notifications.py` | `deliver_notification`, `send_renewal_reminders`, `dispatch_event` |
+| `backend/integrations/notifications/dispatch.py` | `dispatch_event`, `org_owner_user` — reachable from both `api/` and `tasks/` |
+| `backend/tasks/notifications.py` | `deliver_notification`, `send_renewal_reminders` |
 | `backend/templates/notifications/email/*.{html,txt}` | per-event email bodies + base layout |
 | `backend/api/v1/notifications/{__init__,serializers,views,urls}.py` + `tests/` | HTTP surface |
 | `frontend/src/api/notifications.ts` | typed client |
@@ -2706,18 +2707,27 @@ git commit -m "feat: add user-scoped notification and preference endpoints"
 ## Task 10: Retrofit the billing emails onto the pipeline
 
 **Files:**
-- Modify: `backend/tasks/notifications.py` (add `dispatch_event` + `_org_owner_user`)
+- Create: `backend/integrations/notifications/dispatch.py` (`dispatch_event` + `org_owner_user`)
+- Modify: `backend/integrations/notifications/__init__.py` (re-export)
 - Modify: `backend/tasks/billing.py` (replace `_notify_*`)
 - Test: `backend/tasks/tests/test_billing_notifications.py`
 
 **Interfaces:**
 - Consumes: Task 4 `services.emit`, Task 7 `CeleryDeliveryQueue`.
 - Produces:
-  - `tasks.notifications.dispatch_event(*, event_type: str, recipients: Sequence[User],
-    title: str, key: str, body: str = "", data: dict | None = None,
-    organization: Organization | None = None) -> None` — the delivery-layer helper that injects
-    the queue and the clock.
-  - `tasks.notifications.org_owner_user(organization) -> User | None`
+  - `integrations.notifications.dispatch.dispatch_event(*, event_type: str,
+    recipients: Sequence[User], title: str, key: str, body: str = "",
+    data: dict | None = None, organization: Organization | None = None) -> None` — the
+    delivery-layer helper that injects the queue and the clock.
+  - `integrations.notifications.dispatch.org_owner_user(organization) -> User | None`
+
+> **Why `integrations/` and not `tasks/`:** both `api/` and `tasks/` need this helper (the
+> webhook in Task 11 emits too), and the import contract forbids `api → tasks`. Putting it in
+> `integrations/` is legal from both directions. It needs no `integrations → tasks` import
+> either: it calls `domains.notifications.services.emit` with `CeleryDeliveryQueue()`, which
+> already resolves the Celery task **by name**. Do **not** instead import `tasks` from `api`
+> inside a function body — a nested import is still an edge, and AGENTS.md records that
+> laundering an edge past static analysis was rejected in both Phase 1 and Phase 2.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2740,8 +2750,8 @@ from domains.notifications import catalogue
 from domains.notifications.models import Notification, NotificationDelivery
 from domains.organizations.models import Organization
 from domains.organizations.tests.conftest import org, owner  # noqa: F401  (fixtures)
+from integrations.notifications import dispatch_event, org_owner_user
 from tasks import billing as billing_tasks
-from tasks.notifications import dispatch_event, org_owner_user
 
 pytestmark = pytest.mark.django_db
 
@@ -2847,17 +2857,33 @@ Expected: FAIL — `ImportError: cannot import name 'dispatch_event' from 'tasks
 
 - [ ] **Step 3: Add the dispatch helper**
 
-Append to `backend/tasks/notifications.py` (and add these imports at the top of the file):
+Create `backend/integrations/notifications/dispatch.py`:
 
 ```python
-import datetime as dt
+"""The delivery-layer seam for emitting notification events.
+
+Lives in integrations/ rather than tasks/ because BOTH api/ and tasks/ emit
+events, and the import contract forbids api -> tasks. api -> integrations and
+tasks -> integrations are both legal, so one helper serves both.
+
+It needs no import of tasks/ at all: emit() is handed a CeleryDeliveryQueue,
+which resolves the delivery task by NAME from Celery's registry. So the
+forbidden edge never exists — rather than existing and being hidden from the
+linter, which AGENTS.md records being rejected in Phase 1 and again in Phase 2.
+"""
+
+from __future__ import annotations
+
 from collections.abc import Sequence
+
+from django.utils import timezone
 
 from domains.accounts.models import User
 from domains.notifications import services as notification_services
 from domains.organizations.models import Membership, Organization
 from domains.organizations.services import OWNER
-from integrations.notifications import CeleryDeliveryQueue
+
+from .queue import CeleryDeliveryQueue
 ```
 
 ```python
@@ -2916,10 +2942,21 @@ def dispatch_event(
 
 - [ ] **Step 4: Replace the billing notification helpers**
 
-In `backend/tasks/billing.py`:
+Also re-export from `backend/integrations/notifications/__init__.py`:
+
+```python
+"""Infrastructure adapters for the notifications domain."""
+
+from .dispatch import dispatch_event, org_owner_user
+from .queue import CeleryDeliveryQueue
+
+__all__ = ["CeleryDeliveryQueue", "dispatch_event", "org_owner_user"]
+```
+
+Then in `backend/tasks/billing.py`:
 
 1. Delete the import `from integrations.email.queued import QueuedEmailSender`.
-2. Add `from tasks.notifications import dispatch_event, org_owner_user`.
+2. Add `from integrations.notifications import dispatch_event, org_owner_user`.
 3. Replace `_notify_renewal_success` and `_notify_payment_failed` entirely with:
 
 ```python
@@ -3122,11 +3159,12 @@ def _notify_subscription_expired(*, organization, subscription: Subscription) ->
 
 In `backend/api/v1/billing/webhook.py`, replace the existing email notification in the
 charge-success handler (the `QueuedEmailSender` call and its `_org_owner_email` use for
-messaging — leave `_org_owner_email` itself in place if the gateway still needs it) with:
+messaging — leave `_org_owner_email` itself in place if the gateway still needs it) with these
+**module-scope** imports:
 
 ```python
-from tasks.notifications import dispatch_event, org_owner_user
 from domains.notifications import catalogue as notification_catalogue
+from integrations.notifications import dispatch_event, org_owner_user
 ```
 
 ```python
@@ -3143,13 +3181,12 @@ from domains.notifications import catalogue as notification_catalogue
         )
 ```
 
-> **Layering note:** `api/` importing `tasks/` is forbidden by the import contract. Import
-> `dispatch_event` **inside the handler function body**, not at module scope — the same
-> runtime-resolution technique `QueuedEmailSender` uses. If `lint-imports` still flags it,
-> **stop and flag it**: move `dispatch_event`/`org_owner_user` into
-> `backend/integrations/notifications/dispatch.py` instead (`api → integrations` is allowed)
-> and re-point both `tasks/billing.py` and the webhook at that module. Do not add an
-> import-linter exemption — Phase 1 and Phase 2 both rejected that as contract evasion.
+> **Layering note:** these are ordinary module-scope imports because the helper lives in
+> `integrations/` (Task 10), and `api → integrations` is exactly the direction the layering
+> rule intends — it is how `api/` already reaches `get_email_sender` and the payment gateway.
+> Do **not** import from `tasks/` here, at module scope or inside a function body, and do
+> **not** add an import-linter exemption: Phase 1 and Phase 2 both rejected hiding an edge
+> from the linter as contract evasion rather than compliance.
 
 In `backend/api/v1/billing/views.py`, in the cancel view after a successful cancellation, add
 the same pattern with `SUBSCRIPTION_CANCELED`, title `"Subscription canceled"`, and
@@ -3319,8 +3356,17 @@ NOTIFY_RENEWAL_LEAD_DAYS = env.int("NOTIFY_RENEWAL_LEAD_DAYS", default=3)
 
 - [ ] **Step 4: Write the task**
 
-Append to `backend/tasks/notifications.py` (adding `from django.conf import settings` and
-`from domains.billing.models import Subscription` to the imports):
+Append to `backend/tasks/notifications.py`, adding these imports at the top of the file:
+
+```python
+import datetime as dt
+
+from django.conf import settings
+
+from domains.billing.models import Subscription
+from domains.notifications import catalogue as notification_catalogue
+from integrations.notifications import dispatch_event, org_owner_user
+```
 
 ```python
 @shared_task(
@@ -3387,8 +3433,6 @@ def _remind_one(*, subscription: Subscription) -> None:
         key=key,
     )
 ```
-
-Add `from domains.notifications import catalogue as notification_catalogue` to the imports.
 
 - [ ] **Step 5: Schedule it**
 
@@ -4446,7 +4490,11 @@ Task 3 and Task 9's views. `NotificationDelivery.Status` members are consistent 
 `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_EXPIRED`, `SYSTEM_ANNOUNCEMENT`) are used identically in
 Tasks 1, 8, 10, 11, 12, 13.
 
-**Known risk flagged for the implementer:** Task 11 introduces an `api → tasks` import that the
-import-linter contract may reject. The task states the fallback (move the dispatch helper to
-`integrations/notifications/dispatch.py`) and **explicitly forbids** adding a contract
-exemption, which Phases 1 and 2 both caught as contract evasion.
+**Resolved before execution (pre-flight scan):** an earlier draft had Task 11's webhook reach
+`dispatch_event` from `tasks/` via a function-body import to dodge the import-linter's
+`api → tasks` rule. That is the same launder-the-edge pattern AGENTS.md records being rejected
+in Phase 1 (the `importlib` string lookup) and Phase 2 (the contract exemption), and it would
+likely have failed anyway since import-linter walks nested imports. The helper now lives in
+`backend/integrations/notifications/dispatch.py` from Task 10 onward — legal from both `api/`
+and `tasks/`, and needing no `integrations → tasks` import of its own because
+`CeleryDeliveryQueue` already resolves the delivery task by name.
