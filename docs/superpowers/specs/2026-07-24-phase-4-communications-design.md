@@ -78,6 +78,29 @@ later means adding a delivery path, not rewriting emitters.
 | Idempotency | **Emitter-supplied stable key → unique `dedup_key`** on both `Notification` and `NotificationDelivery` | Carries forward the Phase 3 lesson: at-least-once delivery must not duplicate. A retried/redelivered emit is a no-op. |
 | Authorization | **`request.user`-scoped; no new org permission** | A user reads and manages *their own* notifications and preferences. No `HasOrgPermission` needed; being authenticated suffices, filtered to the caller. |
 
+## Amendments (2026-07-24, during planning)
+
+Writing the implementation plan surfaced two points where the approved design was
+underspecified. Both are resolved here; the sections below already reflect them.
+
+1. **Channel defaults belong to the *category*, not the event.** The design described the
+   catalogue as mapping each `event_type` to "its category and its per-channel
+   default-enabled map." That does not compose with a **category × channel** preference
+   matrix: `channel_enabled(recipient, category, channel)` is asked for a category, so an
+   event-level default gives it nothing to fall back to when the user has no stored row.
+   Resolved by declaring per-channel defaults on the **category** (`CategorySpec.defaults`)
+   and having the event map declare only `event_type → category`. Every event attempts every
+   channel, gated by its category's preference. This is also why `system.announcement` can
+   default to in-app-only while billing defaults to both.
+
+2. **The outbound enqueue must happen after the transaction commits.** `emit` writes the
+   `Notification` / `NotificationDelivery` rows inside `transaction.atomic`. Enqueuing the
+   Celery delivery inside that block races the worker: it can pick the task up and query for
+   a row the committing transaction has not yet made visible, producing a spurious "delivery
+   not found." Resolved by registering the enqueue via `django.db.transaction.on_commit`
+   (`django.db` is explicitly permitted in domains). Tests drive it with pytest-django's
+   `django_capture_on_commit_callbacks(execute=True)`.
+
 ## Architecture
 
 ### Domain and data model — `domains/notifications/`
@@ -120,9 +143,14 @@ for the recipient + category:
 domains and **no templates** (the Phase 2 permission-catalogue / Phase 3 entitlement-catalogue
 shape). It enumerates:
 
-- **Categories:** `BILLING`, `MEMBERSHIP`, `SYSTEM` (extensible by a product).
-- **Events:** each `event_type` → its category and its per-channel default-enabled map, e.g.
-  `billing.payment_failed → {category: BILLING, defaults: {in_app: true, email: true}}`.
+- **Channels:** `in_app`, `email` — the strings both the preference matrix and the delivery
+  rows use.
+- **Categories:** `BILLING`, `MEMBERSHIP`, `SYSTEM` (extensible by a product), each carrying a
+  human label and its **per-channel default-enabled map** — e.g. `BILLING → {in_app: true,
+  email: true}`, `SYSTEM → {in_app: true, email: false}`. Defaults sit here, at the same
+  granularity as the preference matrix (see Amendment 1).
+- **Events:** each `event_type` → its category, e.g. `billing.payment_failed → BILLING`. An
+  event attempts every channel; its category's preference decides which actually fire.
 
 `Notification.category` and preference lookups validate against it, exactly as
 `RolePermission.permission` validates against the permission catalogue. Adding a product event
@@ -143,9 +171,15 @@ and one `system.announcement` demo event exercised by the demo command and e2e.
      - Skip if `channel_enabled` is false.
      - **In-app:** `get_or_create` a `Notification` on its `dedup_key` (idempotent).
      - **Outbound (email):** `get_or_create` a `PENDING` `NotificationDelivery` on its
-       `dedup_key`; if newly created, hand it to `queue.enqueue(delivery_id)`.
-  3. The `dedup_key`s make a repeated emit (task retry, redelivery, overlapping beat) a no-op
+       `dedup_key`; collect the id if newly created.
+  3. Register the collected enqueues via `transaction.on_commit`, so the worker never queries
+     for a row the committing transaction has not yet made visible (Amendment 2).
+  4. The `dedup_key`s make a repeated emit (task retry, redelivery, overlapping beat) a no-op
      at both the DB constraint and the `get_or_create` guard — the Phase 3 discipline.
+
+The email **subject reuses the emitter-supplied `title`**, so a single string serves the
+in-app title and the email subject; only the email *body* is templated. This is what keeps the
+accepted in-app/email copy duplication down to the body alone.
 
 `emit` writes models and calls the injected queue port; it imports no `celery`, no `tasks`, no
 `integrations`, no `django.template`.
