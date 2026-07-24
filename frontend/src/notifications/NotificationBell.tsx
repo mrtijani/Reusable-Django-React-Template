@@ -24,6 +24,31 @@ const POLL_INTERVAL_MS = Number(
   import.meta.env.VITE_NOTIFICATION_POLL_INTERVAL_MS ?? 60000,
 )
 
+/**
+ * Builds the deep link the design spec promises from a notification's
+ * `data` payload. `data` is opaque JSON from the backend (every emitter
+ * populates it with whatever is relevant to its event — see
+ * `docs/superpowers/specs/2026-07-24-phase-4-communications-design.md`), so
+ * this only recognises the shape billing events actually send:
+ * `{ subscription_id }` alongside a non-null `organization`. Anything else
+ * (an empty `{}`, an account-level notification with no organization) has
+ * nothing to link to, and returns null rather than a dangling/empty href.
+ *
+ * The target is `/orgs/:slug/billing` — the only billing route App.tsx
+ * defines (there is no per-subscription route to deep-link into further).
+ */
+function deepLinkFor(row: NotificationRow): string | null {
+  if (row.organization === null) return null
+
+  const data = row.data
+  if (typeof data !== 'object' || data === null) return null
+
+  const subscriptionId = (data as Record<string, unknown>).subscription_id
+  if (subscriptionId === undefined || subscriptionId === null) return null
+
+  return `/orgs/${row.organization}/billing`
+}
+
 export function NotificationBell() {
   const [unread, setUnread] = useState(0)
   const [rows, setRows] = useState<NotificationRow[]>([])
@@ -130,19 +155,31 @@ export function NotificationBell() {
             <p>Nothing yet.</p>
           ) : (
             <ul>
-              {rows.map((row) => (
-                <li key={row.id} data-unread={row.read_at === null ? 'true' : 'false'}>
-                  <p>{row.title}</p>
-                  <p>{row.body}</p>
-                  {row.read_at === null && (
-                    <button type="button" onClick={() => void onMarkRead(row.id)}>
-                      Mark read
-                    </button>
-                  )}
-                </li>
-              ))}
+              {rows.map((row) => {
+                const link = deepLinkFor(row)
+                return (
+                  <li key={row.id} data-unread={row.read_at === null ? 'true' : 'false'}>
+                    <p>{row.title}</p>
+                    <p>{row.body}</p>
+                    {link !== null && (
+                      <p>
+                        <a href={link}>View details</a>
+                      </p>
+                    )}
+                    {row.read_at === null && (
+                      <button type="button" onClick={() => void onMarkRead(row.id)}>
+                        Mark read
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           )}
+
+          <p className="notification-bell__footer">
+            <a href="/settings/notifications">Notification preferences</a>
+          </p>
         </div>
       )}
     </div>

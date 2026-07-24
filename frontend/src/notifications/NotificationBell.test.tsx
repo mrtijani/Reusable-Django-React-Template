@@ -19,6 +19,16 @@ function row(id: number, title: string, readAt: string | null) {
   }
 }
 
+function billingRow(id: number, title: string, readAt: string | null) {
+  return {
+    ...row(id, title, readAt),
+    category: 'billing',
+    event_type: 'billing.payment_failed',
+    data: { plan: 'pro-monthly', subscription_id: 12 },
+    organization: 'acme',
+  }
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
 })
@@ -123,5 +133,45 @@ describe('NotificationBell', () => {
     await userEvent.click(await screen.findByRole('button', { name: /mark all read/i }))
 
     expect(markAllRead).toHaveBeenCalled()
+  })
+
+  it('renders a deep link for a notification whose data carries a subscription', async () => {
+    vi.spyOn(notifications, 'unreadCount').mockResolvedValue({ unread: 1 })
+    vi.spyOn(notifications, 'listNotifications').mockResolvedValue({
+      count: 1, next: null, previous: null, results: [billingRow(1, 'Payment failed', null)],
+    })
+
+    render(<NotificationBell />)
+    await userEvent.click(await screen.findByRole('button', { name: /notifications/i }))
+
+    expect(await screen.findByText('Payment failed')).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: /view details/i })
+    expect(link).toHaveAttribute('href', '/orgs/acme/billing')
+  })
+
+  it('renders no deep link for a notification with nothing linkable in data', async () => {
+    vi.spyOn(notifications, 'unreadCount').mockResolvedValue({ unread: 1 })
+    vi.spyOn(notifications, 'listNotifications').mockResolvedValue({
+      count: 1, next: null, previous: null, results: [row(1, 'System announcement', null)],
+    })
+
+    render(<NotificationBell />)
+    await userEvent.click(await screen.findByRole('button', { name: /notifications/i }))
+
+    expect(await screen.findByText('System announcement')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /view details/i })).not.toBeInTheDocument()
+  })
+
+  it('links to the notification preferences page from the panel', async () => {
+    vi.spyOn(notifications, 'unreadCount').mockResolvedValue({ unread: 0 })
+    vi.spyOn(notifications, 'listNotifications').mockResolvedValue({
+      count: 0, next: null, previous: null, results: [],
+    })
+
+    render(<NotificationBell />)
+    await userEvent.click(await screen.findByRole('button', { name: /notifications/i }))
+
+    const link = await screen.findByRole('link', { name: /notification preferences/i })
+    expect(link).toHaveAttribute('href', '/settings/notifications')
   })
 })
