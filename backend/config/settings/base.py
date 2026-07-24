@@ -56,7 +56,10 @@ ASGI_APPLICATION = "config.asgi.application"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        # Notification email bodies live here rather than in an app templates
+        # dir: they are delivery-layer presentation for events declared in
+        # domains/, and domains/ may not contain templates at all.
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [

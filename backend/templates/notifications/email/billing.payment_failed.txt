@@ -1,0 +1,8 @@
+{{ title }}
+
+{{ body }}
+
+Please update your payment method to keep your subscription active.
+{% if organization_name %}
+Sent regarding {{ organization_name }}.
+{% endif %}

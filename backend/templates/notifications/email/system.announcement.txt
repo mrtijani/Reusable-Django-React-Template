@@ -1,0 +1,6 @@
+{{ title }}
+
+{{ body }}
+{% if organization_name %}
+Sent regarding {{ organization_name }}.
+{% endif %}
