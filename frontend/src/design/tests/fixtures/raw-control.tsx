@@ -1,7 +1,10 @@
 export function Bad() {
   return (
     <form>
-      <input type="text" />
+      <input
+        type="text"
+        value="multi-line raw input"
+      />
       <textarea />
       <select>
         <option value="a">a</option>
@@ -9,7 +12,11 @@ export function Bad() {
       <table>
         <tbody />
       </table>
-      <button type="submit">Go</button>
+      <button
+        type="submit"
+      >
+        Go
+      </button>
     </form>
   )
 }

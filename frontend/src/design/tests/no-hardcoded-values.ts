@@ -52,7 +52,7 @@ const LINE_COMMENT = /(^|[^:])\/\/.*$/
  * Line comments (`//`) only apply outside CSS, since `//` is not a CSS
  * comment marker.
  */
-function stripComments(
+export function stripComments(
   text: string,
   insideBlockComment: boolean,
   supportsLineComments: boolean,
