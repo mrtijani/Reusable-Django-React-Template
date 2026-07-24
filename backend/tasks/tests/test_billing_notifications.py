@@ -4,6 +4,7 @@ subject/body strings and calling an email sender directly."""
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from unittest import mock
 
 import pytest
@@ -101,6 +102,35 @@ def test_renewal_notifications_do_not_duplicate_across_reruns(
         with django_capture_on_commit_callbacks(execute=True):
             with mock.patch("tasks.billing.get_payment_gateway", return_value=gateway):
                 billing_tasks.renew_due_subscriptions()
+
+    assert Notification.objects.filter(recipient=owner).count() == 1
+    assert NotificationDelivery.objects.filter(recipient=owner).count() == 1
+
+
+@pytest.mark.parametrize(
+    "notify_fn",
+    [billing_tasks._notify_payment_failed, billing_tasks._notify_renewal_success],
+    ids=["payment_failed", "renewal_success"],
+)
+def test_notifying_twice_for_the_same_period_creates_one_notification(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+    org: Organization,
+    owner: User,
+    subscription: Subscription,
+    notify_fn: Callable[..., None],
+) -> None:
+    """Pins the dedup key itself, bypassing the two guards that make the
+    task-level rerun test (above) pass regardless of whether `key` is
+    deterministic: `_renew_one` short-circuits on `_already_attempted` before
+    ever reaching the notify call on a second run, and `charge_failed` flips
+    the subscription ACTIVE -> PAST_DUE so `subscriptions_due_for_renewal`
+    (filtered on status=ACTIVE) does not even select it a second time. Only a
+    direct, repeated call to the notify helper - same subscription, same
+    period, same state - actually exercises whether `key` is deterministic.
+    """
+    for _ in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            notify_fn(organization=org, subscription=subscription)
 
     assert Notification.objects.filter(recipient=owner).count() == 1
     assert NotificationDelivery.objects.filter(recipient=owner).count() == 1
