@@ -15,13 +15,9 @@ import type { Paginated } from './billing'
 export type NotificationRow = components['schemas']['Notification']
 export type PreferenceRow = components['schemas']['PreferenceRow']
 
-export interface UnreadCount {
-  unread: number
-}
-
-export interface ReadAllResult {
-  updated: number
-}
+export type UnreadCount = components['schemas']['UnreadCount']
+export type ReadAllResult = components['schemas']['ReadAllResult']
+export type PreferenceUpdate = components['schemas']['PreferenceUpdateRequest']
 
 /** The caller's inbox. `unreadOnly` maps to the backend's `?unread=true`. */
 export const listNotifications = (unreadOnly = false): Promise<Paginated<NotificationRow>> =>
@@ -44,6 +40,6 @@ export const getPreferences = (): Promise<PreferenceRow[]> =>
   api.get<PreferenceRow[]>('/api/v1/notifications/preferences/')
 
 export const putPreferences = (
-  preferences: { category: string; channel: string; enabled: boolean }[],
+  preferences: PreferenceUpdate[],
 ): Promise<PreferenceRow[]> =>
   api.put<PreferenceRow[]>('/api/v1/notifications/preferences/', { preferences })
