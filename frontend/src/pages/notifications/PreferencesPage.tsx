@@ -59,7 +59,7 @@ export function PreferencesPage() {
       <h1>Notification preferences</h1>
       <p>
         Choose how you hear about each kind of update. Security emails such as
-        address verification and password resets are always sent.
+        address verification, password resets, and organization invitations are always sent.
       </p>
 
       {error !== null && <p role="alert">{error}</p>}
