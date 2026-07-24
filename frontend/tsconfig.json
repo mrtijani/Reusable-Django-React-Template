@@ -19,5 +19,15 @@
   // (process, __dirname, node:*) or a stray `process.env.X` would typecheck
   // clean and then break at runtime, since Vite does not polyfill `process`.
   // Test files are typechecked separately by tsconfig.test.json instead.
-  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test-setup.ts"]
+  //
+  // src/design/tests/**/*.ts also needs excluding here: it holds non-`.test`
+  // helpers (e.g. no-hardcoded-values.ts) that use node:fs to support a
+  // vitest suite. Excluding the whole tests/ dir keeps that Node usage out
+  // of app-scoped typechecking without granting node types to app code.
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/test-setup.ts",
+    "src/design/tests/**/*.ts"
+  ]
 }

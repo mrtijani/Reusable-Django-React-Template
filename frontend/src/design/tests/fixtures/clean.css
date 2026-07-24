@@ -1,0 +1,8 @@
+.a {
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  font-size: var(--font-size-sm);
+  /* Structural pixel values are fine — they are not design decisions. */
+  border-width: 1px;
+  padding: var(--space-2);
+}
