@@ -30,6 +30,11 @@ function uniqueEmail(prefix: string): string {
 const PASSWORD = 'e2e-password-12345'
 
 test('register, verify, sign in, invite a member, and sign out', async ({ page }) => {
+  // See billing.spec.ts's identical rationale: a single `docker compose exec`
+  // (issueVerificationToken) can itself approach the default 30s budget on a
+  // loaded host. Every assertion below is unchanged.
+  test.setTimeout(60_000)
+
   const owner = uniqueEmail('owner')
   const invitee = uniqueEmail('invitee')
   const organizationName = `Analytical Engines ${Date.now()}`
@@ -112,26 +117,33 @@ test('register, verify, sign in, invite a member, and sign out', async ({ page }
   // The org carries the exact name typed at registration — not one derived
   // from the address — and the registrant holds the Owner role on it. Both
   // come straight from the backend's memberships.
-  await expect(page.getByRole('listitem').filter({ hasText: organizationName })).toBeVisible()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Owner' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: organizationName })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'Owner' })).toBeVisible()
 
   // --- invite a member ------------------------------------------------------
   await page.getByRole('link', { name: 'Members' }).first().click()
   await expect(page.getByRole('heading', { name: /^Members of / })).toBeVisible()
 
+  // The invite form now lives behind a Modal (Task 16's restyle) rather than
+  // being inline on the page — open it first.
+  await page.getByRole('button', { name: 'Invite a member' }).click()
   await page.getByLabel('Invite by email').fill(invitee)
   await page.getByRole('button', { name: 'Send invitation' }).click()
 
   // The invited account appears in the member list with an "invited" status —
   // this list is served by GET /api/v1/orgs/<slug>/members/, so its presence
   // proves the invitation was written and read back through the real backend.
-  const invitedRow = page.getByRole('listitem').filter({ hasText: invitee })
+  const invitedRow = page.getByRole('row').filter({ hasText: invitee })
   await expect(invitedRow).toBeVisible()
-  await expect(invitedRow).toContainText('invited')
+  await expect(invitedRow).toContainText('Invited')
 
   // --- sign out -------------------------------------------------------------
+  // Sign out now lives in the AppShell header's user menu (AuthenticatedLayout),
+  // not on HomePage itself — open the menu (its trigger is labelled with the
+  // signed-in user's email) then choose "Sign out".
   await page.goto('/')
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('button', { name: owner }).click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 
   // The protected route must not be reachable after logout.

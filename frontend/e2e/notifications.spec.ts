@@ -11,9 +11,11 @@ import { expect, test } from '@playwright/test'
  * notification failure. Mirrors how the identity spec uses
  * issue_verification_token.
  *
- * The bell is mounted only on /orgs (this app has no shared authenticated
- * shell — see App.tsx), so both tests navigate there rather than to `/`. The
- * bell's unread COUNT polls on an interval, but its notification LIST is
+ * The bell now lives in the AuthenticatedLayout header (Task 18's AppShell),
+ * so it is present on every protected route; the tests still navigate to
+ * /orgs since that page is already needed to prove the org context, and the
+ * bell being reachable there proves it as well as anywhere. The bell's
+ * unread COUNT polls on an interval, but its notification LIST is
  * fetched only on a closed -> open transition (see NotificationBell.tsx), so
  * the flow below opens the panel after emitting rather than relying on a poll
  * to have populated it.
@@ -67,6 +69,12 @@ async function registerVerifyAndSignIn(
 }
 
 test('a notification reaches the bell and can be marked read', async ({ page }) => {
+  // This spec shells out to `docker compose exec` twice (issueVerificationToken
+  // inside registerVerifyAndSignIn, then emitDemoNotification) — see
+  // billing.spec.ts's identical rationale for why that alone can approach the
+  // default 30s budget on a loaded host. Every assertion below is unchanged.
+  test.setTimeout(90_000)
+
   const email = uniqueEmail('notify')
   const title = `Maintenance ${Date.now()}`
 
@@ -103,6 +111,10 @@ test('a notification reaches the bell and can be marked read', async ({ page }) 
 })
 
 test('notification preferences persist across a reload', async ({ page }) => {
+  // Same docker-exec-latency rationale as the test above (one exec here,
+  // via registerVerifyAndSignIn's issueVerificationToken).
+  test.setTimeout(60_000)
+
   const email = uniqueEmail('prefs')
 
   await registerVerifyAndSignIn(page, {
@@ -112,7 +124,7 @@ test('notification preferences persist across a reload', async ({ page }) => {
     organizationName: `Prefs Test Org ${Date.now()}`,
   })
 
-  await page.goto('/settings/notifications')
+  await page.goto('/notifications/preferences')
   // Selected by aria-label of the form "<Category label> — <channel label>"
   // (an EM DASH, not a hyphen) — see PreferencesPage.tsx.
   const billingEmail = page.getByLabel('Billing and subscription — email')

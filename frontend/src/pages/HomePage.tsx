@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router'
 
 import { fetchHealth, type HealthReport } from '../api/health'
 import { useAuth } from '../auth/AuthProvider'
@@ -52,13 +51,6 @@ export function HomePage() {
     <>
       <h1>System status</h1>
       <p data-testid="signed-in-as">Signed in as {user?.email ?? 'nobody'}</p>
-      {/* AppShell (Task 18) will own primary navigation once it is wired into
-          App.tsx's routes; until then this is the only way to reach /orgs, and
-          identity.spec.ts's e2e flow depends on it, so it stays here rather
-          than being dropped alongside <main> and the sign-out button. */}
-      <p>
-        <Link to="/orgs">Organizations</Link>
-      </p>
 
       <Card title="Overall" actions={<Badge tone={badgeTone}>{overall}</Badge>}>
         <span data-testid="overall-status" className="sr-only">

@@ -172,6 +172,6 @@ describe('NotificationBell', () => {
     await userEvent.click(await screen.findByRole('button', { name: /notifications/i }))
 
     const link = await screen.findByRole('link', { name: /notification preferences/i })
-    expect(link).toHaveAttribute('href', '/settings/notifications')
+    expect(link).toHaveAttribute('href', '/notifications/preferences')
   })
 })

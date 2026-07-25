@@ -9,9 +9,7 @@ import { scanForRawControls } from './no-primitive-drift'
 const pagesRoot = resolve(__dirname, '../../pages')
 
 describe('no primitive drift', () => {
-  // Re-enabled in Task 18, once every page is restyled onto the primitives.
-  // Do NOT delete this: the whole point of the gate is that it comes back on.
-  it.skip('pages render design-system primitives, not raw controls', async () => {
+  it('pages render design-system primitives, not raw controls', async () => {
     const files = await fg(['**/*.tsx'], {
       cwd: pagesRoot,
       absolute: true,

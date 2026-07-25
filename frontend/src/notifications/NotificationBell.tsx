@@ -228,7 +228,7 @@ export function NotificationBell() {
             )}
 
             <p className={styles.footer}>
-              <a href="/settings/notifications">Notification preferences</a>
+              <a href="/notifications/preferences">Notification preferences</a>
             </p>
           </Card>
         </div>

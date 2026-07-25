@@ -123,9 +123,12 @@ test('subscribe, replay a signed Paystack webhook, and see the subscription acti
 
   // --- find the org this registration created, and its slug -----------------
   await page.goto('/orgs')
-  const membershipRow = page.getByRole('listitem').filter({ hasText: organizationName })
+  const membershipRow = page.getByRole('row').filter({ hasText: organizationName })
   await expect(membershipRow).toBeVisible()
-  const testId = await membershipRow.getAttribute('data-testid')
+  // The organization switcher renders memberships as a Table (Task 16); the
+  // stable identifier is now the `membership-<slug>` testid on the name cell's
+  // span, not the row itself.
+  const testId = await membershipRow.locator('[data-testid^="membership-"]').getAttribute('data-testid')
   expect(testId).not.toBeNull()
   const slug = (testId ?? '').replace(/^membership-/, '')
   expect(slug).not.toBe('')
