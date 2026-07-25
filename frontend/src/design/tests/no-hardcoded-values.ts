@@ -45,6 +45,19 @@ const MEDIA = /^\s*@(media|container)\b/
 const LINE_COMMENT = /(^|[^:])\/\/.*$/
 
 /**
+ * Reads a source file into lines, normalising line endings first.
+ *
+ * A CRLF checkout (Windows with `core.autocrlf=true`) would otherwise leave a
+ * trailing `\r` on every line, and the comment/rule regexes use `.`/`$`, which
+ * do not cross `\r` — so a `//` comment would fail to strip and its contents
+ * would be scanned as if they were code. Normalising here keeps both this
+ * scanner and `no-primitive-drift` line-ending-agnostic on every platform.
+ */
+export function readSourceLines(file: string): string[] {
+  return readFileSync(file, 'utf8').replace(/\r\n?/g, '\n').split('\n')
+}
+
+/**
  * Strips comment content from a line so the rule regexes only ever see code.
  *
  * Block comments (`/* … *\/`) can span multiple lines, so callers must track
@@ -94,7 +107,7 @@ export function scanForHardcodedValues(files: string[]): Violation[] {
   for (const file of files) {
     const supportsLineComments = !file.endsWith('.css')
     let insideBlockComment = false
-    const lines = readFileSync(file, 'utf8').split('\n')
+    const lines = readSourceLines(file)
 
     lines.forEach((rawText, index) => {
       const stripped = stripComments(rawText, insideBlockComment, supportsLineComments)

@@ -1,7 +1,9 @@
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 import fg from 'fast-glob'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 
 import type { Violation } from './no-hardcoded-values'
 import { scanForRawControls } from './no-primitive-drift'
@@ -59,5 +61,26 @@ describe('no primitive drift', () => {
     const violations = scanForRawControls([selfClosing])
     expect(violations.map((v) => v.rule)).toEqual(['raw-input'])
     expect(violations[0]?.text).toBe('<input/>')
+  })
+
+  // Platform-independent CRLF guard: on a Windows checkout with
+  // core.autocrlf=true the working tree is CRLF, and the comment/rule regexes
+  // (`.`/`$`) do not cross `\r` — so a `//` comment would fail to strip and its
+  // contents would be scanned as code. This writes explicit CRLF so the guard
+  // holds even on a Linux CI where checkouts are LF and the fixtures wouldn't
+  // exercise it. See readSourceLines in no-hardcoded-values.ts.
+  describe('is line-ending agnostic (CRLF)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'primitive-drift-crlf-'))
+    afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+    it('strips a // comment that mentions a raw control, even with CRLF', () => {
+      // The commented <input/> must NOT be flagged; only the real one must.
+      const body = ['// Proves <input/> in a comment is ignored', '<input/>', ''].join('\r\n')
+      const file = join(dir, 'crlf.tsx')
+      writeFileSync(file, body)
+      const violations = scanForRawControls([file])
+      expect(violations.map((v) => v.rule)).toEqual(['raw-input'])
+      expect(violations[0]?.line).toBe(2)
+    })
   })
 })

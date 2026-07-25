@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs'
-
 import type { Violation } from './no-hardcoded-values'
-import { stripComments } from './no-hardcoded-values'
+import { readSourceLines, stripComments } from './no-hardcoded-values'
 
 /*
  * Pages orchestrate; primitives decide how a control looks and behaves. A raw
@@ -36,7 +34,7 @@ export function scanForRawControls(files: string[]): Violation[] {
   const violations: Violation[] = []
 
   for (const file of files) {
-    const rawLines = readFileSync(file, 'utf8').split('\n')
+    const rawLines = readSourceLines(file)
 
     // Strip comments line-by-line (sharing no-hardcoded-values' tokenizer) but
     // rejoin with '\n' so the stripped text has exactly as many lines as the
