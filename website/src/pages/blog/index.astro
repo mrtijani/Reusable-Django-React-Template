@@ -1,0 +1,76 @@
+---
+import { getCollection } from 'astro:content'
+
+import Badge from '../../components/Badge.astro'
+import Card from '../../components/Card.astro'
+import Section from '../../components/Section.astro'
+import Base from '../../layouts/Base.astro'
+
+// Drafts never reach a production build; they stay visible while developing.
+const posts = (await getCollection('blog', ({ data }) => import.meta.env.DEV || !data.draft)).sort(
+  (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
+)
+
+const tags = [...new Set(posts.flatMap((post) => post.data.tags))].sort()
+---
+
+<Base title="Blog" description="Product news, engineering notes, and announcements.">
+  <Section title="Blog" lead="Product news, engineering notes, and announcements.">
+    {tags.length > 0 && (
+      <p class="tags">
+        {tags.map((tag) => <Badge>{tag}</Badge>)}
+      </p>
+    )}
+
+    {
+      posts.length === 0 ? (
+        <p class="empty">No posts yet.</p>
+      ) : (
+        <div class="grid">
+          {posts.map((post) => (
+            <Card href={`/blog/${post.id}/`} title={post.data.title}>
+              <p class="meta">
+                <time datetime={post.data.pubDate.toISOString()}>
+                  {post.data.pubDate.toLocaleDateString('en', { dateStyle: 'medium' })}
+                </time>
+                {' · '}
+                {post.data.author}
+              </p>
+              <p>{post.data.description}</p>
+            </Card>
+          ))}
+        </div>
+      )
+    }
+  </Section>
+</Base>
+
+<style>
+  .grid {
+    display: grid;
+    gap: var(--space-4);
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    justify-content: center;
+    margin-bottom: var(--space-8);
+  }
+
+  .meta,
+  .empty {
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+
+  .meta {
+    margin-bottom: var(--space-2);
+  }
+
+  .empty {
+    text-align: center;
+  }
+</style>

@@ -1,0 +1,66 @@
+---
+import { getCollection } from 'astro:content'
+
+import Card from '../../components/Card.astro'
+import Section from '../../components/Section.astro'
+import Base from '../../layouts/Base.astro'
+
+// Drafts never reach a production build; they stay visible while developing.
+const resources = (
+  await getCollection('resources', ({ data }) => import.meta.env.DEV || !data.draft)
+).sort((a, b) => a.data.order - b.data.order || a.data.title.localeCompare(b.data.title))
+
+const categories = [...new Set(resources.map((resource) => resource.data.category))].sort()
+---
+
+<Base title="Resources" description="Guides, comparisons, and documentation-adjacent pages.">
+  <Section title="Resources" lead="Guides, comparisons, and documentation-adjacent pages.">
+    {
+      resources.length === 0 ? (
+        <p class="empty">No resources yet.</p>
+      ) : (
+        categories.map((category) => {
+          const items = resources.filter((resource) => resource.data.category === category)
+          return (
+            <div class="group">
+              <h2 class="category">{category}</h2>
+              <div class="grid">
+                {items.map((resource) => (
+                  <Card href={`/resources/${resource.id}/`} title={resource.data.title}>
+                    <p>{resource.data.description}</p>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )
+        })
+      )
+    }
+  </Section>
+</Base>
+
+<style>
+  .group {
+    margin-bottom: var(--space-10);
+  }
+
+  .group:last-child {
+    margin-bottom: 0;
+  }
+
+  .category {
+    margin-bottom: var(--space-4);
+  }
+
+  .grid {
+    display: grid;
+    gap: var(--space-4);
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  }
+
+  .empty {
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+    text-align: center;
+  }
+</style>

@@ -1,0 +1,60 @@
+---
+import { getCollection, render } from 'astro:content'
+import type { GetStaticPaths } from 'astro'
+
+import Badge from '../../components/Badge.astro'
+import Container from '../../components/Container.astro'
+import Base from '../../layouts/Base.astro'
+
+export const getStaticPaths = (async () => {
+  const posts = await getCollection('blog', ({ data }) => import.meta.env.DEV || !data.draft)
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post } }))
+}) satisfies GetStaticPaths
+
+const { post } = Astro.props
+const { Content } = await render(post)
+---
+
+<Base title={post.data.title} description={post.data.description}>
+  <article class="article">
+    <Container width="prose">
+      <h1>{post.data.title}</h1>
+      <p class="meta">
+        <time datetime={post.data.pubDate.toISOString()}>
+          {post.data.pubDate.toLocaleDateString('en', { dateStyle: 'long' })}
+        </time>
+        {' · '}
+        {post.data.author}
+      </p>
+      {post.data.tags.length > 0 && (
+        <p class="tags">{post.data.tags.map((tag) => <Badge>{tag}</Badge>)}</p>
+      )}
+      <div class="prose">
+        <Content />
+      </div>
+      <p class="back"><a href="/blog">← All posts</a></p>
+    </Container>
+  </article>
+</Base>
+
+<style>
+  .article {
+    padding-block: var(--space-12);
+  }
+
+  .meta {
+    margin-top: var(--space-3);
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+
+  .tags {
+    display: flex;
+    gap: var(--space-2);
+    margin-block: var(--space-3) var(--space-8);
+  }
+
+  .back {
+    margin-top: var(--space-10);
+  }
+</style>

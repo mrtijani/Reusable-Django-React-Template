@@ -1,0 +1,37 @@
+---
+import { getCollection, render } from 'astro:content'
+import type { GetStaticPaths } from 'astro'
+
+import Container from '../../components/Container.astro'
+import Base from '../../layouts/Base.astro'
+
+export const getStaticPaths = (async () => {
+  const resources = await getCollection('resources', ({ data }) => import.meta.env.DEV || !data.draft)
+  return resources.map((resource) => ({ params: { slug: resource.id }, props: { resource } }))
+}) satisfies GetStaticPaths
+
+const { resource } = Astro.props
+const { Content } = await render(resource)
+---
+
+<Base title={resource.data.title} description={resource.data.description}>
+  <article class="article">
+    <Container width="prose">
+      <h1>{resource.data.title}</h1>
+      <div class="prose">
+        <Content />
+      </div>
+      <p class="back"><a href="/resources">← All resources</a></p>
+    </Container>
+  </article>
+</Base>
+
+<style>
+  .article {
+    padding-block: var(--space-12);
+  }
+
+  .back {
+    margin-top: var(--space-10);
+  }
+</style>
