@@ -2,12 +2,13 @@
 interface Props {
   title?: string
   href?: string
+  [key: string]: unknown
 }
-const { title, href } = Astro.props
+const { title, href, ...rest } = Astro.props
 const Tag = href ? 'a' : 'div'
 ---
 
-<Tag href={href} class="card">
+<Tag href={href} class="card" {...rest}>
   {title && <h3 class="title">{title}</h3>}
   <slot />
 </Tag>

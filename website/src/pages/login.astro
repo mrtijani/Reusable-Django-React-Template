@@ -1,17 +1,38 @@
 ---
 import Base from '../layouts/Base.astro'
+import Button from '../components/Button.astro'
+import Container from '../components/Container.astro'
 
 // See register.astro: this is a link, not a login form.
 const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173'
 ---
 
-<Base title="Sign in">
-  <main>
-    <h1>Sign in</h1>
-    <p>Signing in happens in the application.</p>
-    <a href={`${appUrl}/login`} data-testid="login-link">Continue to sign in</a>
-    <p>
-      No account yet? <a href="/register" data-testid="register-link">Create one</a>
-    </p>
-  </main>
+<Base title="Sign in" description="Sign in to the application. Authentication happens in the app, not on this public site.">
+  <section class="entry">
+    <Container width="prose">
+      <h1>Sign in</h1>
+      <p class="lead">Signing in happens in the application.</p>
+      <Button href={`${appUrl}/login`} data-testid="login-link">Continue to sign in</Button>
+      <p class="alt">
+        No account yet? <a href="/register">Create one</a>
+      </p>
+    </Container>
+  </section>
 </Base>
+
+<style>
+  .entry {
+    padding-block: var(--space-16);
+    text-align: center;
+  }
+
+  .lead {
+    margin-block: var(--space-4) var(--space-6);
+    color: var(--text-muted);
+  }
+
+  .alt {
+    margin-block-start: var(--space-6);
+    color: var(--text-muted);
+  }
+</style>

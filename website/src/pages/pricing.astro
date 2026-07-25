@@ -1,5 +1,10 @@
 ---
 import Base from '../layouts/Base.astro'
+import Badge from '../components/Badge.astro'
+import Button from '../components/Button.astro'
+import Card from '../components/Card.astro'
+import Container from '../components/Container.astro'
+import Section from '../components/Section.astro'
 
 // Resolved at build time. The BROWSER never runs this fetch — astro build runs
 // inside the website container, which reaches the backend over the internal
@@ -70,40 +75,60 @@ const tiers = [...groups.entries()].map(([group, groupPlans]) => {
   const representative = monthly ?? annual ?? groupPlans[0]
   return { group, monthly, annual, representative }
 })
+
+// Derived purely from `tiers` above (no change to the fetch/catch/grouping
+// that built it) — the catalogue has no "recommended" field of its own, so
+// the middle-priced tier is highlighted when there's a real spread to pick
+// from. Two tiers: the pricier one is treated as the upgrade path.
+const recommendedGroup =
+  tiers.length >= 2
+    ? [...tiers].sort((a, b) => a.representative.amount - b.representative.amount)[
+        Math.floor(tiers.length / 2)
+      ].group
+    : undefined
 ---
 
-<Base title="Pricing">
-  <main>
-    <h1>Pricing</h1>
+<Base
+  title="Pricing"
+  description="Placeholder plans and prices for the template. Replace this catalogue with the product's own tiers."
+>
+  <header class="intro">
+    <Container width="prose">
+      <h1>Pricing</h1>
+      <p class="lead">Placeholder plans — replace this catalogue with the product's own tiers.</p>
+    </Container>
+  </header>
 
+  <Section>
     {
       tiers.length === 0 ? (
-        <p data-testid="pricing-empty">
+        <p class="empty" data-testid="pricing-empty">
           Pricing is coming soon. In the meantime, <a href={appUrl}>open the application</a>.
         </p>
       ) : (
         <>
           <div class="billing-toggle" data-testid="billing-toggle">
-            <button type="button" data-interval="monthly" aria-pressed="true">
+            <label>
+              <input type="radio" name="interval" value="monthly" checked />
               Monthly
-            </button>
-            <button type="button" data-interval="annual" aria-pressed="false">
+            </label>
+            <label>
+              <input type="radio" name="interval" value="annual" />
               Annual
-            </button>
+            </label>
           </div>
 
           <div class="plans" data-testid="plans">
             {tiers.map(({ group, monthly, annual, representative }) => (
-              <article class="plan-card" data-testid="plan-card" data-group={group}>
-                <h2>{representative.name}</h2>
+              <Card data-testid="plan-card" data-group={group}>
+                <div class="plan-heading">
+                  <h3>{representative.name}</h3>
+                  {group === recommendedGroup && <Badge tone="accent">Most popular</Badge>}
+                </div>
                 <p>{representative.description}</p>
 
                 {monthly && (
-                  <p
-                    class="plan-price"
-                    data-interval="monthly"
-                    data-testid="plan-price-monthly"
-                  >
+                  <p class="plan-price" data-interval="monthly" data-testid="plan-price-monthly">
                     {formatAmount(monthly.amount, monthly.currency)}
                     <span> / month</span>
                   </p>
@@ -120,7 +145,9 @@ const tiers = [...groups.entries()].map(([group, groupPlans]) => {
                   </p>
                 )}
 
-                {representative.trial_days > 0 && <p class="plan-trial">{representative.trial_days}-day free trial</p>}
+                {representative.trial_days > 0 && (
+                  <p class="plan-trial">{representative.trial_days}-day free trial</p>
+                )}
 
                 {representative.entitlements.length > 0 && (
                   <ul class="plan-entitlements">
@@ -132,23 +159,23 @@ const tiers = [...groups.entries()].map(([group, groupPlans]) => {
                   </ul>
                 )}
 
-                <a
+                <Button
                   href={`${appUrl}/register?plan=${(monthly ?? annual)?.slug ?? ''}`}
                   data-testid="plan-cta"
                 >
                   Get started
-                </a>
-              </article>
+                </Button>
+              </Card>
             ))}
           </div>
         </>
       )
     }
 
-    <nav>
+    <nav class="back">
       <a href="/" data-testid="home-entry">Back home</a>
     </nav>
-  </main>
+  </Section>
 
   <script>
     // Client-side monthly/annual toggle. The website is static — no framework
@@ -157,13 +184,11 @@ const tiers = [...groups.entries()].map(([group, groupPlans]) => {
     // it never computes or invents a price.
     const toggle = document.querySelector('[data-testid="billing-toggle"]')
     if (toggle) {
-      const buttons = toggle.querySelectorAll<HTMLButtonElement>('button[data-interval]')
-      buttons.forEach((button) => {
-        button.addEventListener('click', () => {
-          const interval = button.dataset.interval
-          if (!interval) return
-
-          buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)))
+      const inputs = toggle.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+      inputs.forEach((input) => {
+        input.addEventListener('change', () => {
+          if (!input.checked) return
+          const interval = input.value
 
           document.querySelectorAll<HTMLElement>('.plan-price').forEach((price) => {
             price.hidden = price.dataset.interval !== interval
@@ -174,23 +199,89 @@ const tiers = [...groups.entries()].map(([group, groupPlans]) => {
   </script>
 
   <style>
+    .intro {
+      padding-block: var(--space-12) var(--space-4);
+      text-align: center;
+    }
+
+    .intro .lead {
+      margin-block-start: var(--space-3);
+      font-size: var(--font-size-lg);
+      color: var(--text-muted);
+    }
+
+    .empty {
+      max-width: var(--layout-prose-max);
+      margin-inline: auto;
+      padding-block: var(--space-12);
+      color: var(--text-muted);
+      text-align: center;
+    }
+
     .billing-toggle {
       display: flex;
-      gap: 0.5rem;
-      margin-block: 1rem;
+      gap: var(--space-4);
+      justify-content: center;
+      margin-block-end: var(--space-8);
     }
-    .billing-toggle button[aria-pressed='true'] {
-      font-weight: bold;
+
+    .billing-toggle label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: var(--tap-target-min);
+      font-size: var(--font-size-sm);
+      font-weight: var(--font-weight-medium);
     }
+
+    .billing-toggle input {
+      width: var(--space-4);
+      height: var(--space-4);
+      accent-color: var(--accent);
+    }
+
     .plans {
+      display: grid;
+      gap: var(--space-4);
+      grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    }
+
+    .plan-heading {
       display: flex;
       flex-wrap: wrap;
-      gap: 1rem;
+      align-items: center;
+      gap: var(--space-2);
+      margin-bottom: var(--space-2);
     }
-    .plan-card {
-      border: 1px solid;
-      padding: 1rem;
-      min-width: 16rem;
+
+    .plan-price {
+      margin-block: var(--space-3);
+      font-size: var(--font-size-xl);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .plan-price span {
+      font-size: var(--font-size-sm);
+      font-weight: var(--font-weight-normal);
+      color: var(--text-muted);
+    }
+
+    .plan-trial {
+      color: var(--text-muted);
+    }
+
+    .plan-entitlements {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      margin-block: var(--space-4);
+      padding-left: var(--space-5);
+      color: var(--text-muted);
+    }
+
+    .back {
+      margin-top: var(--space-10);
+      text-align: center;
     }
   </style>
 </Base>

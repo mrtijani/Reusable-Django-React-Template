@@ -1,22 +1,76 @@
 ---
 import Base from '../layouts/Base.astro'
+import Button from '../components/Button.astro'
+import Card from '../components/Card.astro'
+import Container from '../components/Container.astro'
+import Section from '../components/Section.astro'
 
 // Resolved at build time from the environment; see .env.example.
 const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173'
+
+const highlights = [
+  {
+    title: 'Authentication and organizations',
+    body: 'Registration, email verification, roles, and permissions enforced in the backend — not the UI.',
+  },
+  {
+    title: 'Billing that works',
+    body: 'Plans, subscriptions, entitlements, prorated changes, and signed webhooks, wired end to end.',
+  },
+  {
+    title: 'Notifications',
+    body: 'One event fans out to in-app and email, gated by per-user preferences.',
+  },
+]
 ---
 
-<Base title="Project Template">
-  <main>
-    <h1>Project Template</h1>
-    <p>
-      Replace this page with the product's public website. This placeholder exists to prove the
-      Astro service builds and serves.
-    </p>
-    <a href={appUrl} data-testid="app-link">Open the application</a>
-    <nav>
-      <a href="/register" data-testid="register-entry">Create an account</a>
-      {' · '}
-      <a href="/login" data-testid="login-entry">Sign in</a>
-    </nav>
-  </main>
+<Base
+  title="Project Template"
+  description="A reusable Django and React starting point with auth, billing, and notifications already wired up. Replace this description with the product's own."
+>
+  <section class="hero">
+    <Container width="prose">
+      <h1>Ship the product. The plumbing is already done.</h1>
+      <p class="lead">
+        This is placeholder copy — replace it with the product's own positioning. What ships
+        underneath it is real: working authentication, billing, and notifications, not a mockup.
+      </p>
+      <div class="actions">
+        <Button href="/register">Get started</Button>
+        <Button href={appUrl} variant="secondary" data-testid="app-link">Open the application</Button>
+      </div>
+    </Container>
+  </section>
+
+  <Section title="What comes in the box">
+    <div class="grid">
+      {highlights.map((item) => <Card title={item.title}>{item.body}</Card>)}
+    </div>
+  </Section>
 </Base>
+
+<style>
+  .hero {
+    padding-block: var(--space-16);
+    text-align: center;
+  }
+
+  .lead {
+    margin-block: var(--space-4) var(--space-8);
+    font-size: var(--font-size-lg);
+    color: var(--text-muted);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    justify-content: center;
+  }
+
+  .grid {
+    display: grid;
+    gap: var(--space-4);
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  }
+</style>
