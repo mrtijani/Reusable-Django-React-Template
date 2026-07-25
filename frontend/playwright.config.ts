@@ -6,6 +6,9 @@ const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:5173'
 
 export default defineConfig({
   testDir: './e2e',
+  // Clears the backend rate-limit cache once before the suite so a fresh run
+  // starts with the full register throttle budget (see global-setup.ts).
+  globalSetup: './e2e/global-setup.ts',
   timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: 'list',
