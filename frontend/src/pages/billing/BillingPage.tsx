@@ -13,6 +13,21 @@ import {
 import type { Invoice, Payment, Plan, SubscriptionSnapshot } from '../../api/billing'
 import { ApiError } from '../../api/client'
 import { usePermission } from '../../auth/usePermission'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Modal,
+  Radio,
+  Skeleton,
+  Table,
+  Tabs,
+  useToast,
+} from '../../design'
+import type { BadgeTone, Column, TabDefinition } from '../../design'
+import styles from './BillingPage.module.css'
 
 interface BillingData {
   plans: Plan[]
@@ -45,6 +60,35 @@ function formatAmount(amount: number, currency: string): string {
   return `${(amount / 100).toFixed(2)} ${currency}`
 }
 
+function subscriptionTone(status: string): BadgeTone {
+  switch (status) {
+    case 'active':
+      return 'success'
+    case 'trialing':
+      return 'accent'
+    case 'past_due':
+      return 'warning'
+    case 'expired':
+    case 'canceled':
+      return 'danger'
+    default:
+      return 'neutral'
+  }
+}
+
+function paymentTone(status: string): BadgeTone {
+  switch (status) {
+    case 'success':
+      return 'success'
+    case 'failed':
+      return 'danger'
+    case 'pending':
+      return 'warning'
+    default:
+      return 'neutral'
+  }
+}
+
 /**
  * Module-scope, not a component/hook: eslint-plugin-react-hooks's
  * immutability rule forbids mutating an externally-defined variable (here,
@@ -57,8 +101,12 @@ function redirectTo(url: string): void {
   window.location.href = url
 }
 
+type Status = 'loading' | 'loaded' | 'error'
+type CancelMode = 'period_end' | 'immediate'
+
 export function BillingPage() {
   const { slug = '' } = useParams<{ slug: string }>()
+  const { show } = useToast()
 
   // Hides buttons the caller cannot use. The backend re-derives
   // billing.manage on every write via HasOrgPermission — this is UX, not the
@@ -69,8 +117,14 @@ export function BillingPage() {
   const [snapshot, setSnapshot] = useState<SubscriptionSnapshot | null>(null)
   const [payments, setPayments] = useState<Payment[]>([])
   const [invoices, setInvoices] = useState<Invoice[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [status, setStatus] = useState<Status>('loading')
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [pendingSlug, setPendingSlug] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState('overview')
+  const [showCancelModal, setShowCancelModal] = useState(false)
+  const [cancelMode, setCancelMode] = useState<CancelMode>('period_end')
+  const [cancelPending, setCancelPending] = useState(false)
 
   async function refresh() {
     try {
@@ -79,8 +133,11 @@ export function BillingPage() {
       setSnapshot(data.snapshot)
       setPayments(data.payments)
       setInvoices(data.invoices)
+      setStatus('loaded')
+      setLoadError(null)
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not load billing information.')
+      setLoadError(caught instanceof ApiError ? caught.message : 'Could not load billing information.')
+      setStatus('error')
     }
   }
 
@@ -93,10 +150,12 @@ export function BillingPage() {
         setSnapshot(data.snapshot)
         setPayments(data.payments)
         setInvoices(data.invoices)
+        setStatus('loaded')
       },
       (caught: unknown) => {
         if (cancelled) return
-        setError(caught instanceof ApiError ? caught.message : 'Could not load billing information.')
+        setLoadError(caught instanceof ApiError ? caught.message : 'Could not load billing information.')
+        setStatus('error')
       },
     )
     return () => {
@@ -105,9 +164,10 @@ export function BillingPage() {
   }, [slug])
 
   const currentPlanSlug = snapshot?.subscription?.plan.slug ?? null
+  const subscription = snapshot?.subscription ?? null
 
   async function handleSubscribe(planSlug: string) {
-    setError(null)
+    setActionError(null)
     setPendingSlug(planSlug)
     try {
       // A brand-new subscription (or resubscribing after cancellation) goes
@@ -116,131 +176,216 @@ export function BillingPage() {
       const result = await checkout(slug, planSlug)
       redirectTo(result.authorization_url)
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not start checkout.')
+      setActionError(caught instanceof ApiError ? caught.message : 'Could not start checkout.')
       setPendingSlug(null)
     }
   }
 
-  async function handleChangePlan(planSlug: string) {
-    setError(null)
-    setPendingSlug(planSlug)
+  async function handleChangePlan(plan: Plan) {
+    setActionError(null)
+    setPendingSlug(plan.slug)
     try {
       // An existing subscription switches plans directly — the backend
       // decides whether that's a prorated upgrade charge or a scheduled
       // downgrade (see ChangePlanView).
-      await changePlan(slug, planSlug)
+      await changePlan(slug, plan.slug)
       await refresh()
+      show({ message: `Switched to ${plan.name}.`, tone: 'success' })
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not change plan.')
+      setActionError(caught instanceof ApiError ? caught.message : 'Could not change plan.')
     } finally {
       setPendingSlug(null)
     }
   }
 
   async function handleCancel() {
-    setError(null)
+    setActionError(null)
+    setCancelPending(true)
     try {
-      await cancel(slug, true)
+      await cancel(slug, cancelMode === 'period_end')
       await refresh()
+      setShowCancelModal(false)
+      show({
+        message:
+          cancelMode === 'period_end'
+            ? 'Your subscription will cancel at the end of the billing period.'
+            : 'Your subscription has been canceled.',
+        tone: 'success',
+      })
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not cancel the subscription.')
+      setActionError(caught instanceof ApiError ? caught.message : 'Could not cancel the subscription.')
+    } finally {
+      setCancelPending(false)
     }
   }
 
-  const subscription = snapshot?.subscription ?? null
+  const paymentColumns: Column<Payment>[] = [
+    {
+      key: 'purpose',
+      header: 'Payment',
+      cell: (payment) => <span data-testid={`payment-${payment.id}`}>{payment.purpose}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (payment) => <Badge tone={paymentTone(payment.status)}>{payment.status}</Badge>,
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'end',
+      cell: (payment) => formatAmount(payment.amount, payment.currency),
+    },
+  ]
 
-  return (
-    <main>
-      <h1>Billing for {slug}</h1>
-      <p>
-        <Link to="/orgs">All organizations</Link>
-      </p>
+  const invoiceColumns: Column<Invoice>[] = [
+    {
+      key: 'number',
+      header: 'Invoice',
+      cell: (invoice) => <span data-testid={`invoice-${invoice.id}`}>{invoice.number}</span>,
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      align: 'end',
+      cell: (invoice) => formatAmount(invoice.amount, invoice.currency),
+    },
+  ]
 
-      {error !== null && <p role="alert">{error}</p>}
-      {snapshot === null && error === null && <p role="status">Loading billing information…</p>}
-
-      <section>
-        <h2>Current plan</h2>
+  const overviewPanel = (
+    <div className={styles.section}>
+      <Card title="Current plan">
         {subscription === null ? (
           <p data-testid="current-plan">No active subscription.</p>
         ) : (
           <p data-testid="current-plan">
-            {subscription.plan.name} — {subscription.status}
+            {subscription.plan.name} — <Badge tone={subscriptionTone(subscription.status)}>{subscription.status}</Badge>
             {subscription.current_period_end !== null && (
               <> · renews {new Date(subscription.current_period_end).toLocaleDateString()}</>
             )}
             {subscription.cancel_at_period_end && ' · cancels at period end'}
           </p>
         )}
-        {mayManage && subscription !== null && !subscription.cancel_at_period_end && (
-          <button type="button" onClick={() => void handleCancel()}>
-            Cancel subscription
-          </button>
-        )}
-      </section>
 
-      <section>
+        {actionError !== null && <Alert tone="danger">{actionError}</Alert>}
+
+        {mayManage && subscription !== null && !subscription.cancel_at_period_end && (
+          <Button variant="danger" onClick={() => setShowCancelModal(true)}>
+            Cancel subscription
+          </Button>
+        )}
+      </Card>
+
+      <div>
         <h2>Plans</h2>
-        <ul>
+        <div className={styles.grid}>
           {plans.map((plan) => {
             const isCurrent = plan.slug === currentPlanSlug
+            const isPending = pendingSlug === plan.slug
             return (
-              <li key={plan.slug} data-testid={`plan-${plan.slug}`}>
-                {plan.name} — {formatAmount(plan.amount, plan.currency)} / {plan.interval}
-                {isCurrent && ' (current plan)'}
-                {mayManage && !isCurrent && subscription === null && (
-                  <button
-                    type="button"
-                    disabled={pendingSlug === plan.slug}
-                    onClick={() => void handleSubscribe(plan.slug)}
-                  >
-                    {pendingSlug === plan.slug ? 'Starting checkout…' : `Subscribe to ${plan.name}`}
-                  </button>
-                )}
-                {mayManage && !isCurrent && subscription !== null && (
-                  <button
-                    type="button"
-                    disabled={pendingSlug === plan.slug}
-                    onClick={() => void handleChangePlan(plan.slug)}
-                  >
-                    {pendingSlug === plan.slug ? 'Switching…' : `Switch to ${plan.name}`}
-                  </button>
-                )}
-              </li>
+              <div key={plan.slug} data-testid={`plan-${plan.slug}`}>
+                <Card title={plan.name}>
+                  <p>
+                    {formatAmount(plan.amount, plan.currency)} / {plan.interval}
+                  </p>
+                  {mayManage && isCurrent && (
+                    <Button variant="primary" disabled>
+                      Current plan
+                    </Button>
+                  )}
+                  {mayManage && !isCurrent && subscription === null && (
+                    <Button variant="primary" loading={isPending} onClick={() => void handleSubscribe(plan.slug)}>
+                      {isPending ? 'Starting checkout…' : `Subscribe to ${plan.name}`}
+                    </Button>
+                  )}
+                  {mayManage && !isCurrent && subscription !== null && (
+                    <Button variant="primary" loading={isPending} onClick={() => void handleChangePlan(plan)}>
+                      {isPending ? 'Switching…' : `Switch to ${plan.name}`}
+                    </Button>
+                  )}
+                </Card>
+              </div>
             )
           })}
-        </ul>
-      </section>
+        </div>
+      </div>
+    </div>
+  )
 
-      <section>
-        <h2>Payment history</h2>
-        {payments.length === 0 ? (
-          <p>No payments yet.</p>
-        ) : (
-          <ul>
-            {payments.map((payment) => (
-              <li key={payment.id} data-testid={`payment-${payment.id}`}>
-                {formatAmount(payment.amount, payment.currency)} — {payment.status} ({payment.purpose})
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+  const paymentsPanel = (
+    <Table
+      caption="Payment history"
+      rows={payments}
+      rowKey={(payment) => String(payment.id)}
+      columns={paymentColumns}
+      empty={<EmptyState title="No payments yet" description="Payments will appear here once you're billed." />}
+    />
+  )
 
-      <section>
-        <h2>Invoices</h2>
-        {invoices.length === 0 ? (
-          <p>No invoices yet.</p>
-        ) : (
-          <ul>
-            {invoices.map((invoice) => (
-              <li key={invoice.id} data-testid={`invoice-${invoice.id}`}>
-                {invoice.number} — {formatAmount(invoice.amount, invoice.currency)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
+  const invoicesPanel = (
+    <Table
+      caption="Invoices"
+      rows={invoices}
+      rowKey={(invoice) => String(invoice.id)}
+      columns={invoiceColumns}
+      empty={<EmptyState title="No invoices yet" description="Invoices will appear here once one is issued." />}
+    />
+  )
+
+  const tabs: TabDefinition[] = [
+    { key: 'overview', label: 'Overview', content: overviewPanel },
+    { key: 'payments', label: 'Payments', content: paymentsPanel },
+    { key: 'invoices', label: 'Invoices', content: invoicesPanel },
+  ]
+
+  return (
+    <>
+      <h1>Billing for {slug}</h1>
+      <p>
+        <Link to="/orgs">All organizations</Link>
+      </p>
+
+      {status === 'error' && (
+        <Alert tone="danger" onRetry={() => void refresh()}>
+          {loadError}
+        </Alert>
+      )}
+
+      {status === 'loading' && <Skeleton lines={8} />}
+
+      {status === 'loaded' && <Tabs label="Billing sections" activeKey={activeTab} onChange={setActiveTab} tabs={tabs} />}
+
+      <Modal
+        open={showCancelModal}
+        onClose={() => setShowCancelModal(false)}
+        title="Cancel your subscription?"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowCancelModal(false)}>
+              Keep subscription
+            </Button>
+            <Button variant="danger" loading={cancelPending} onClick={() => void handleCancel()}>
+              Cancel subscription
+            </Button>
+          </>
+        }
+      >
+        <p>Choose when the cancellation takes effect. This cannot be undone.</p>
+        <Radio
+          id="cancel-period-end"
+          name="cancel-mode"
+          label="At the end of the current billing period"
+          checked={cancelMode === 'period_end'}
+          onChange={() => setCancelMode('period_end')}
+        />
+        <Radio
+          id="cancel-immediate"
+          name="cancel-mode"
+          label="Immediately"
+          checked={cancelMode === 'immediate'}
+          onChange={() => setCancelMode('immediate')}
+        />
+      </Modal>
+    </>
   )
 }

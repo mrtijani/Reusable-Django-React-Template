@@ -7,6 +7,7 @@ import { BillingPage } from './BillingPage'
 import * as client from '../../api/client'
 import { AuthProvider } from '../../auth/AuthProvider'
 import type { MeResponse } from '../../auth/types'
+import { ToastProvider } from '../../design'
 
 function me(permissions: string[]): MeResponse {
   return {
@@ -83,11 +84,13 @@ function renderBilling(permissions: string[], snapshot: unknown = SUBSCRIPTION_S
   })
   return render(
     <MemoryRouter initialEntries={['/orgs/acme/billing']}>
-      <AuthProvider>
-        <Routes>
-          <Route path="/orgs/:slug/billing" element={<BillingPage />} />
-        </Routes>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <Routes>
+            <Route path="/orgs/:slug/billing" element={<BillingPage />} />
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
     </MemoryRouter>,
   )
 }

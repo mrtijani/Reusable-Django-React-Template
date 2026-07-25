@@ -4,6 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PreferencesPage } from './PreferencesPage'
 import * as notifications from '../../api/notifications'
+import { ToastProvider } from '../../design'
+
+function renderPreferences() {
+  return render(
+    <ToastProvider>
+      <PreferencesPage />
+    </ToastProvider>,
+  )
+}
 
 const MATRIX = [
   {
@@ -26,7 +35,7 @@ describe('PreferencesPage', () => {
   it('renders every category and channel with its current value', async () => {
     vi.spyOn(notifications, 'getPreferences').mockResolvedValue(MATRIX)
 
-    render(<PreferencesPage />)
+    renderPreferences()
 
     expect(await screen.findByText('Billing and subscription')).toBeInTheDocument()
     expect(screen.getByText('System announcements')).toBeInTheDocument()
@@ -44,7 +53,7 @@ describe('PreferencesPage', () => {
       MATRIX[1],
     ])
 
-    render(<PreferencesPage />)
+    renderPreferences()
     await userEvent.click(await screen.findByLabelText('Billing and subscription — email'))
 
     await waitFor(() => {
