@@ -6,6 +6,7 @@ import { AppShell, DropdownMenu } from '../design'
 import type { NavItem } from '../design'
 import { NotificationBell } from '../notifications/NotificationBell'
 import { ThemeToggle } from '../theme/ThemeToggle'
+import styles from './AuthenticatedLayout.module.css'
 
 export function AuthenticatedLayout() {
   const { user, activeOrganization, logout } = useAuth()
@@ -39,7 +40,7 @@ export function AuthenticatedLayout() {
           <NotificationBell />
           <ThemeToggle />
           <DropdownMenu
-            label={user?.email ?? 'Account'}
+            label={<span className={styles.accountLabel}>{user?.email ?? 'Account'}</span>}
             items={[
               { key: 'orgs', label: 'Switch organization', onSelect: () => void navigate('/orgs') },
               { key: 'prefs', label: 'Notification preferences', onSelect: () => void navigate('/notifications/preferences') },

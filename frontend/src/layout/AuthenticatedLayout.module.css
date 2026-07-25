@@ -1,0 +1,22 @@
+.accountLabel {
+  overflow: hidden;
+  display: inline-block;
+  /* The account menu's trigger shows the signed-in user's email, whose length
+     the app has no control over — without a cap it can be wider than a
+     375px viewport all by itself (see the mobile e2e project in
+     playwright.config.ts) and push the whole header off-screen.
+     min-width: 0 on AppShell's .headerActions, DropdownMenu's .wrapper, and
+     Button's .button (see those files) means nothing upstream forces this
+     wider than the header row has room for — but chaining percentage
+     max-widths through those three levels of nesting to derive the actual
+     cap turned out to make Chromium's flex layout produce a 0-width span
+     (verified live), so this uses a plain, fixed cap instead: simple,
+     comfortably fits every icon alongside it at the narrowest supported
+     width, and does not depend on ambient flex-shrink math resolving the
+     way three nested components hope it will. */
+  max-width: 9ch;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}

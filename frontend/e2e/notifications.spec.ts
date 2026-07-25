@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process'
 
 import { expect, test } from '@playwright/test'
 
+import { expectNoHorizontalOverflow } from './mobile-overflow'
+
 /**
  * The notification slice against the real stack.
  *
@@ -66,6 +68,7 @@ async function registerVerifyAndSignIn(
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 }
 
 test('a notification reaches the bell and can be marked read', async ({ page }) => {
@@ -89,6 +92,7 @@ test('a notification reaches the bell and can be marked read', async ({ page }) 
   await page.goto('/orgs')
   const bell = page.getByRole('button', { name: 'Notifications' })
   await expect(bell).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 
   // --- the notification appears --------------------------------------------
   emitDemoNotification(email, title)
@@ -104,10 +108,12 @@ test('a notification reaches the bell and can be marked read', async ({ page }) 
   // panel now to see the emitted notification's title rendered.
   await bell.click()
   await expect(page.getByText(title)).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 
   // --- and can be marked read ----------------------------------------------
   await page.getByRole('button', { name: 'Mark read' }).first().click()
   await expect(page.getByTestId('unread-badge')).toHaveCount(0)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('notification preferences persist across a reload', async ({ page }) => {
@@ -125,6 +131,7 @@ test('notification preferences persist across a reload', async ({ page }) => {
   })
 
   await page.goto('/notifications/preferences')
+  await expectNoHorizontalOverflow(page)
   // Selected by aria-label of the form "<Category label> — <channel label>"
   // (an EM DASH, not a hyphen) — see PreferencesPage.tsx.
   const billingEmail = page.getByLabel('Billing and subscription — email')
@@ -138,7 +145,9 @@ test('notification preferences persist across a reload', async ({ page }) => {
   // settles instead of asserting against the click's immediate DOM state.
   await billingEmail.click()
   await expect(billingEmail).not.toBeChecked()
+  await expectNoHorizontalOverflow(page)
 
   await page.reload()
   await expect(page.getByLabel('Billing and subscription — email')).not.toBeChecked()
+  await expectNoHorizontalOverflow(page)
 })

@@ -26,11 +26,20 @@
 }
 
 .brand {
+  overflow: hidden;
   font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Lets the header row shrink this instead of forcing the row wider than the
+     viewport — a long organization name is exactly the kind of content this
+     shell has no control over. */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .headerActions {
   display: flex;
+  flex-shrink: 0;
   gap: var(--space-2);
   align-items: center;
   margin-left: auto;
