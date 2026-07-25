@@ -11,42 +11,78 @@ per-task detail lives in the git log.
 | 2 — Identity & Access | Auth, organizations, RBAC, backend-enforced authorization, auth UI | ✅ Complete |
 | **3 — Billing** | **Plans, subscriptions, entitlements, payment records, Paystack, webhooks** | **✅ Complete** |
 | **4 — Communications** | **In-app notifications, email, preferences, background delivery** | **✅ Complete** |
-| **5 — Design system & UI** | **Tokens, themes, primitives, responsive shell, SaaS marketing site** | **⬅ Next** |
-| 6 — Production readiness | Health, logging, security review, deploy docs, perf, validation | Upcoming |
+| **5 — Design system & UI** | **Tokens, themes, primitives, responsive shell, SaaS marketing site** | **✅ Complete** |
+| 6 — Production readiness | Health, logging, security review, deploy docs, perf, validation | ⬅ Next |
 
 ## Current priority
 
-Begin Phase 5 — Design system & UI foundation. Spec and plan are written
-(`docs/superpowers/specs/2026-07-24-phase-5-design-system-design.md`,
-`docs/superpowers/plans/2026-07-24-phase-5-design-system.md`); execute the plan.
+Begin Phase 6 — Production readiness. Health checks, logging, security review, deployment
+docs, performance review, and validation against a real sample product. Brainstorm and write
+the spec, then the plan, before implementing.
 
-Things to carry into Phase 6's (Production readiness) planning, learned in Phase 4:
+Things to carry into Phase 6's planning, learned in Phase 5:
 
-- **Per-task review in isolation cannot catch a cross-cutting retrofit miss.** Every one of
-  Phase 4's per-task reviews passed clean, yet the checkout-verify path
-  (`api/v1/billing/views.py`) kept sending a raw, preference-bypassing email with no in-app
-  notification — no per-task review looked at that file because the guard test was a
-  source-grep of `tasks/billing.py` alone. Only the whole-branch review, and rewriting the
-  guard to be behavioural rather than textual, caught it.
-- **A durability fix can open a new hole of its own.** The stranded-delivery sweep, added
-  mid-phase to recover deliveries lost to the `on_commit` enqueue-ordering gap, itself created
-  a duplicate-send window because the already-SENT guard was a read-then-write. At-least-once
-  delivery needs an atomic claim (compare-and-set), not a read-then-act guard — fixed with an
-  optimistic CAS on `attempts`.
-- **A dedup/idempotency test must be shown to FAIL against the broken key before it is
-  trusted.** Three tests were found confounded (passing for the wrong reason) and only a
-  deliberate-break check exposed them: the emit dedup test couldn't tell if `_delivery_key`
-  dropped `key`/`recipient`; the billing rerun test was masked by two upstream Phase 3 state
-  guards; the renewal-reminder rescan test never crossed a day boundary, so a run-date key
-  would have passed identically.
-- **Two email paths now coexist by deliberate decision** — security emails (verification,
-  reset, invitation) stay on their inline path; everything else routes through the
-  preference-gated pipeline. Phase 6's security review should confirm that split is still the
-  intent before any new transactional email is added to either path.
+- **A gate that scans source needs its scanner exercised against the codebase's real style,
+  not just a fixture.** The primitive-drift gate's first cut matched raw controls only when the
+  element name and its closing delimiter sat on one line; the pages it guards use multi-line
+  JSX, so the scanner found zero violations and would have rubber-stamped incomplete restyling
+  when re-enabled. Only a review that ran the scanner over the actual pages (32 real violations,
+  not 0) caught it. Any Phase 6 gate (log-format, secret-scan, etc.) must be proven to FIRE on
+  the real tree, not just a planted fixture.
+- **"Semantic tokens only" needs the gate to cover every property that carries a design
+  decision, not just the obvious ones.** The hardcoded-values gate scanned colours and the
+  spacing/type scale but not `animation`/`transition` durations, so a literal `700ms` slipped
+  through the first primitive. Durations are design tokens too; the gate was extended. Phase 6
+  should assume any new "must come from config" rule has blind spots until the enforcement is
+  itself adversarially tested.
+- **Mobile responsiveness is only real if it's gated.** The 375×667 overflow e2e caught three
+  genuine bugs that passed every unit test and every desktop check — a Table card-stack whose
+  `<table>`/`<tbody>` kept UA `display:table` while rows went to flex, and two untruncated
+  identity strings (org name, account email) in the header. "Looks responsive" and "asserted
+  non-overflowing at 375px" are different claims; keep the assertion.
+- **Contrast is a correctness property, measured not asserted.** Measuring every semantic
+  foreground/background pair surfaced two dark-theme pairs below WCAG AA (text-on-accent 3.68,
+  danger-text 4.29); both were fixed in `design/tokens.css` and re-measured to ≥4.5. Phase 6's
+  security/quality review should re-measure if the palette is touched.
+- **The design system is rebranded from one file.** A generated product changes
+  `design/tokens.css` (and runs `scripts/sync-tokens.sh`) to restyle both the React app and the
+  Astro site — no component edits. Phase 6 deployment docs should point at this as the
+  intended customization surface.
 
 ## Blockers
 
 None.
+
+## Phase 5 acceptance — verified from a clean volume
+
+Re-verified after `docker compose down -v && docker compose up -d --build` (a cold database,
+which is what surfaces migration-ordering failures a warm one hides). All 7 services came up
+healthy from empty. Backend suite 521, frontend vitest 170 (all four gates included), website
+`astro check` + build (17 routes), and the full Playwright e2e — desktop **and** the new 375×667
+mobile project — **36/36** run serially. The rebrand claim was verified by hand: editing only the
+accent ramp in `design/tokens.css` and running `scripts/sync-tokens.sh` visibly restyled both the
+React app and the Astro site with no component edited, then reverted clean.
+
+Note on the e2e: the mobile project doubles the register-heavy flows, pushing a full run's ~10
+registrations against the deliberate `register_ip: 10/hour` throttle. The throttle is a real
+security control kept in production; test isolation (a Playwright global-setup clearing the
+rate-limit cache before the suite) is what keeps the gate deterministic. Every spec also passes
+in isolation. On this WSL2 host the parallel e2e run still intermittently times out register/
+webhook steps under `docker compose exec` latency (documented Phase 3/4 behaviour); the serial
+run is clean.
+
+- [x] Editing only `design/tokens.css` (accent ramp) + sync visibly rebrands both the React app and the Astro site — verified by hand
+- [x] Every Phase 1–4 React screen styled through the primitives; the re-enabled primitive-drift gate reports **0** raw controls in `frontend/src/pages/`
+- [x] Dark mode toggles, persists across reload, respects `prefers-color-scheme`, no flash on load; shared `app-theme` key across app and site
+- [x] Every marketing page renders; blog/resources index+detail work; `/rss.xml` valid; both legal pages carry the "Placeholder text" notice
+- [x] All identity and billing e2e flows pass at 375×667 with **no horizontal overflow** on any visited page (11 marketing routes + the authenticated app)
+- [x] All four gates pass (token-drift, no-hardcoded-values incl. literal-duration, primitive-drift real-scan, mobile-overflow), and each deliberate-violation companion fails when its violation is planted
+- [x] `docs/design-system.md` records measured WCAG AA contrast for both themes; two sub-AA dark pairs found and fixed in `design/tokens.css`
+- [x] `/design` renders every primitive in both themes and is **absent** from the production build (`grep -rl DesignShowcase dist` → nothing)
+- [x] All seven services healthy from a cold volume
+- [x] `scripts/test.sh` gate green section by section (backend, frontend gates+units, website check+build, e2e serial 36/36)
+- [x] `CLAUDE.md`, `AGENTS.md`, `sprint_status.md` renumber the security review to Phase 6
+- [x] `sprint_status.md` updated to reflect Phase 5 complete and Phase 6 next
 
 ## Phase 4 acceptance — verified from a clean volume
 
