@@ -1,0 +1,138 @@
+---
+import Base from '../layouts/Base.astro'
+import Button from '../components/Button.astro'
+import Card from '../components/Card.astro'
+import Container from '../components/Container.astro'
+import Section from '../components/Section.astro'
+
+// All copy on this page is placeholder — it describes what the template ships with, not
+// a real product's positioning. Replace it when this template becomes a project.
+
+const identity = [
+  {
+    title: 'Registration and sign-in',
+    body: 'Email/password registration, verification, and session handling, ready to point a frontend at.',
+  },
+  {
+    title: 'Roles and permissions',
+    body: 'Authorization decisions are made in the backend, not the UI — placeholder roles ship as an example.',
+  },
+  {
+    title: 'Protected routes',
+    body: 'Frontend route guards are UX only; the API is the real security boundary.',
+  },
+]
+
+const billing = [
+  {
+    title: 'Plans and subscriptions',
+    body: 'Placeholder pricing tiers with monthly and annual intervals, wired to a real billing flow.',
+  },
+  {
+    title: 'Entitlements',
+    body: 'Feature access is derived from the active plan, not hardcoded per screen.',
+  },
+  {
+    title: 'Payment provider integration',
+    body: 'Paystack is the first provider behind a swappable boundary — billing logic never imports it directly.',
+  },
+]
+
+const communications = [
+  {
+    title: 'In-app notifications',
+    body: 'One event fans out to in-app and email, gated by per-user preferences.',
+  },
+  {
+    title: 'Email delivery',
+    body: 'Background delivery via Celery, with failures recorded rather than silently dropped.',
+  },
+  {
+    title: 'User preferences',
+    body: 'Placeholder preference screens a generated project extends with its own notification types.',
+  },
+]
+
+const designSystem = [
+  {
+    title: 'Design tokens',
+    body: 'Colors, spacing, and type live in one token file a project rebrands without touching components.',
+  },
+  {
+    title: 'Shared primitives',
+    body: 'Buttons, cards, forms, and layout primitives used consistently across the app and marketing site.',
+  },
+  {
+    title: 'Both themes, accessible by default',
+    body: 'Light and dark themes, visible focus states, and 44px touch targets, out of the box.',
+  },
+]
+---
+
+<Base
+  title="Features"
+  description="Placeholder feature overview for the template — identity, billing, communications, and the design system it ships with."
+>
+  <header class="hero">
+    <Container width="prose">
+      <h1>What this template gives a new product</h1>
+      <p class="lead">
+        This is placeholder copy describing the template's own capabilities, not a real product's
+        feature list. Replace it once this becomes a project.
+      </p>
+      <div class="actions">
+        <Button href="/register">Get started</Button>
+      </div>
+    </Container>
+  </header>
+
+  <Section title="Identity and access" lead="Authentication and authorization, enforced where it counts.">
+    <div class="grid">
+      {identity.map((item) => <Card title={item.title}>{item.body}</Card>)}
+    </div>
+  </Section>
+
+  <Section title="Billing" lead="Plans, subscriptions, and payments behind a provider-agnostic boundary.">
+    <div class="grid">
+      {billing.map((item) => <Card title={item.title}>{item.body}</Card>)}
+    </div>
+  </Section>
+
+  <Section title="Communications" lead="Notifications and email that reach the right user, not just the log.">
+    <div class="grid">
+      {communications.map((item) => <Card title={item.title}>{item.body}</Card>)}
+    </div>
+  </Section>
+
+  <Section title="Design system" lead="Tokens and primitives a project rebrands without a rewrite.">
+    <div class="grid">
+      {designSystem.map((item) => <Card title={item.title}>{item.body}</Card>)}
+    </div>
+  </Section>
+</Base>
+
+<style>
+  .hero {
+    padding-block: var(--space-16) var(--space-4);
+    text-align: center;
+  }
+
+  .lead {
+    margin-block: var(--space-4) var(--space-8);
+    font-size: var(--font-size-lg);
+    color: var(--text-muted);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    justify-content: center;
+  }
+
+  .grid {
+    display: grid;
+    gap: var(--space-4);
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  }
+</style>

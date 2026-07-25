@@ -1,0 +1,63 @@
+---
+import Base from '../layouts/Base.astro'
+import Container from '../components/Container.astro'
+import LegalNotice from '../components/LegalNotice.astro'
+
+// Headings below are the standard sections a real terms of service needs. Each body is ONE
+// sentence describing what belongs there — never invented policy. LegalNotice makes that
+// explicit to anyone viewing the page.
+const sections = [
+  {
+    heading: 'Acceptance',
+    body: 'This section should state what it means to accept these terms and when they take effect for a user.',
+  },
+  {
+    heading: 'Accounts',
+    body: 'This section should describe account eligibility, registration requirements, and who is responsible for account security.',
+  },
+  {
+    heading: 'Payment',
+    body: 'This section should describe billing terms — pricing, billing cycles, renewals, and refund policy.',
+  },
+  {
+    heading: 'Termination',
+    body: 'This section should describe how either party can end the agreement and what happens to access and data afterward.',
+  },
+  {
+    heading: 'Liability',
+    body: 'This section should state the limits of liability and any disclaimers of warranty, reviewed by counsel for the jurisdictions served.',
+  },
+  {
+    heading: 'Governing law',
+    body: 'This section should name the jurisdiction whose law governs the agreement and where disputes will be resolved.',
+  },
+]
+---
+
+<Base
+  title="Terms of service"
+  description="Placeholder terms of service for the template. Has not been reviewed by a lawyer — replace before launch."
+>
+  <Container width="prose">
+    <article class="legal">
+      <h1>Terms of service</h1>
+      <LegalNotice />
+      <div class="prose">
+        {
+          sections.map((section) => (
+            <section>
+              <h2>{section.heading}</h2>
+              <p>{section.body}</p>
+            </section>
+          ))
+        }
+      </div>
+    </article>
+  </Container>
+</Base>
+
+<style>
+  .legal {
+    padding-block: var(--space-12);
+  }
+</style>

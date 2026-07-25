@@ -1,0 +1,40 @@
+---
+import Base from '../layouts/Base.astro'
+import Button from '../components/Button.astro'
+import Container from '../components/Container.astro'
+
+// No contact form here on purpose. A form needs somewhere to post to, and the website is a
+// static build with no backend endpoint for it — inventing one here would either post to a
+// third party (out of scope for a self-hosted template) or silently do nothing. A generated
+// project that wants a real contact form should add a backend endpoint (and, if needed, an
+// email-sending integration behind the existing provider boundary) rather than wire this page
+// to an external form service.
+---
+
+<Base
+  title="Contact"
+  description="Placeholder contact details for the template. Replace this with the product's own contact information."
+>
+  <Container width="prose">
+    <article class="prose">
+      <h1>Get in touch</h1>
+      <p>
+        This is placeholder copy. Replace it with the product's own contact information before
+        launch.
+      </p>
+      <p>
+        For now, the fastest way to reach us is email at{' '}
+        <a href="mailto:hello@example.com">hello@example.com</a>. We read everything that comes
+        in, even the placeholder messages.
+      </p>
+      <p>Ready to try the product instead of writing to us?</p>
+      <Button href="/register">Create an account</Button>
+    </article>
+  </Container>
+</Base>
+
+<style>
+  .prose {
+    padding-block: var(--space-12);
+  }
+</style>
