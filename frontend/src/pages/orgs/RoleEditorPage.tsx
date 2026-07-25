@@ -264,14 +264,22 @@ export function RoleEditorPage() {
         )}
       </Card>
 
-      <Modal open={showDeleteConfirm} onClose={() => setShowDeleteConfirm(false)} title="Delete this role?">
+      <Modal
+        open={showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(false)}
+        title="Delete this role?"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowDeleteConfirm(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={deletePending} onClick={() => void handleDelete()}>
+              Delete this role
+            </Button>
+          </>
+        }
+      >
         <p>This permanently removes the role. Members holding it lose the permissions it grants.</p>
-        <Button variant="danger" loading={deletePending} onClick={() => void handleDelete()}>
-          Delete this role
-        </Button>
-        <Button variant="secondary" onClick={() => setShowDeleteConfirm(false)}>
-          Cancel
-        </Button>
       </Modal>
     </>
   )

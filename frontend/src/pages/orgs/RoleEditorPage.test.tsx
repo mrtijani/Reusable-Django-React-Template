@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -114,6 +114,39 @@ describe('RoleEditorPage', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('System roles cannot be modified.')
+    })
+  })
+
+  it('deletes the selected custom role with DELETE and refreshes after confirming', async () => {
+    renderRoles()
+    const del = vi.spyOn(client.api, 'del').mockResolvedValue({})
+    const get = vi.spyOn(client.api, 'get')
+    const user = userEvent.setup()
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Role')).toBeInTheDocument()
+    })
+    // Support (id 9) is the non-system role and is selected by default
+    // (applyRoleData prefers the first editable role), so its "Delete this
+    // role" action is available without switching roles.
+    await user.click(screen.getByRole('button', { name: 'Delete this role' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: 'Delete this role?' })).toBeInTheDocument()
+    })
+
+    const callsBeforeClick = get.mock.calls.length
+    const dialog = screen.getByRole('dialog', { name: 'Delete this role?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete this role' }))
+
+    await waitFor(() => {
+      expect(del).toHaveBeenCalledWith('/api/v1/orgs/acme/roles/9/')
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Delete this role?' })).not.toBeInTheDocument()
+    })
+    await waitFor(() => {
+      expect(get.mock.calls.length).toBeGreaterThan(callsBeforeClick)
     })
   })
 })

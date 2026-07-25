@@ -172,7 +172,10 @@ export function MemberListPage() {
       <Card
         title={`Members of ${slug}`}
         actions={
-          mayInvite && (
+          // Suppressed while the list is empty: the EmptyState below already
+          // offers the same invite affordance, and the design direction
+          // allows only one primary action per screen.
+          mayInvite && members.length > 0 && (
             <Button variant="primary" onClick={() => setShowInvite(true)}>
               Invite a member
             </Button>
@@ -210,10 +213,34 @@ export function MemberListPage() {
         )}
       </Card>
 
-      <Modal open={showInvite} onClose={() => setShowInvite(false)} title="Invite a member">
+      <Modal
+        open={showInvite}
+        onClose={() => setShowInvite(false)}
+        title="Invite a member"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowInvite(false)}>
+              Cancel
+            </Button>
+            {/* The submit button lives in the footer, outside the <form>, so it
+                is associated back to the form via the `form` attribute rather
+                than DOM nesting — this preserves native form-submit behaviour
+                (including Enter-to-submit from within the fields). */}
+            <Button
+              type="submit"
+              form="invite-member-form"
+              variant="primary"
+              loading={pending}
+              disabled={inviteRoleId === null}
+            >
+              Send invitation
+            </Button>
+          </>
+        }
+      >
         {/* Hidden without the permission — a UX affordance. HasOrgPermission
             rejects the request regardless of whether this form was rendered. */}
-        <form onSubmit={handleInvite} noValidate>
+        <form id="invite-member-form" onSubmit={handleInvite} noValidate>
           <Field id="invite-email" label="Invite by email" required>
             {(props) => (
               <Input
@@ -242,10 +269,6 @@ export function MemberListPage() {
               </Select>
             )}
           </Field>
-
-          <Button type="submit" variant="primary" loading={pending} disabled={inviteRoleId === null}>
-            Send invitation
-          </Button>
         </form>
       </Modal>
     </>
