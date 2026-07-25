@@ -3,9 +3,10 @@ import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { ApiError } from '../../api/client'
-import { createRole, fetchPermissionCatalogue, listRoles, setRolePermissions } from '../../api/orgs'
+import { createRole, deleteRole, fetchPermissionCatalogue, listRoles, setRolePermissions } from '../../api/orgs'
 import type { PermissionDescriptor, RoleRow } from '../../api/orgs'
 import { usePermission } from '../../auth/usePermission'
+import { Alert, Button, Card, Checkbox, Field, Input, Modal, Select, Skeleton } from '../../design'
 
 /**
  * Fetches only — no setState — so it can be shared between the mount effect
@@ -19,18 +20,46 @@ async function fetchRoleData(
   return { roles: rolePage.results, catalogue: permissions }
 }
 
+/**
+ * Groups a dotted permission code by the segment after the product prefix
+ * ("org"), e.g. "org.members.invite" -> "members". Two-segment codes such as
+ * "org.view" have no such segment and fall into a catch-all group.
+ */
+function namespaceOf(permission: string): string {
+  const segments = permission.split('.')
+  const namespace = segments.length > 2 ? segments[1] : 'general'
+  return namespace.charAt(0).toUpperCase() + namespace.slice(1)
+}
+
+function groupByNamespace(catalogue: PermissionDescriptor[]): [string, PermissionDescriptor[]][] {
+  const groups = new Map<string, PermissionDescriptor[]>()
+  for (const permission of catalogue) {
+    const namespace = namespaceOf(permission.permission)
+    const existing = groups.get(namespace)
+    if (existing === undefined) {
+      groups.set(namespace, [permission])
+    } else {
+      existing.push(permission)
+    }
+  }
+  return [...groups.entries()]
+}
+
 export function RoleEditorPage() {
   const { slug = '' } = useParams<{ slug: string }>()
   const mayManage = usePermission('org.roles.manage')
 
   const [roles, setRoles] = useState<RoleRow[]>([])
   const [catalogue, setCatalogue] = useState<PermissionDescriptor[]>([])
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [newRoleName, setNewRoleName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deletePending, setDeletePending] = useState(false)
 
   function applyRoleData(data: { roles: RoleRow[]; catalogue: PermissionDescriptor[] }) {
     setRoles(data.roles)
@@ -47,8 +76,11 @@ export function RoleEditorPage() {
   async function refresh() {
     try {
       applyRoleData(await fetchRoleData(slug))
+      setStatus('loaded')
+      setError(null)
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not load roles.')
+      setStatus('error')
     }
   }
 
@@ -58,10 +90,12 @@ export function RoleEditorPage() {
       (data) => {
         if (cancelled) return
         applyRoleData(data)
+        setStatus('loaded')
       },
       (caught: unknown) => {
         if (cancelled) return
         setError(caught instanceof ApiError ? caught.message : 'Could not load roles.')
+        setStatus('error')
       },
     )
     return () => {
@@ -87,7 +121,8 @@ export function RoleEditorPage() {
     setSelected((current) => (current.includes(code) ? current.filter((item) => item !== code) : [...current, code]))
   }
 
-  async function handleSave() {
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     if (selectedRoleId === null) return
     setError(null)
     setPending(true)
@@ -120,79 +155,124 @@ export function RoleEditorPage() {
     }
   }
 
+  async function handleDelete() {
+    if (selectedRoleId === null) return
+    setError(null)
+    setDeletePending(true)
+    try {
+      await deleteRole(slug, selectedRoleId)
+      setShowDeleteConfirm(false)
+      await refresh()
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not delete that role.')
+    } finally {
+      setDeletePending(false)
+    }
+  }
+
   return (
-    <main>
-      <h1>Roles in {slug}</h1>
-      <p>
-        <Link to="/orgs">All organizations</Link>
-        {' · '}
-        <Link to={`/orgs/${slug}/members`}>Members</Link>
-      </p>
+    <>
+      <Card
+        title={`Roles in ${slug}`}
+        actions={
+          !locked && (
+            <Button variant="danger" onClick={() => setShowDeleteConfirm(true)}>
+              Delete this role
+            </Button>
+          )
+        }
+      >
+        <p>
+          <Link to="/orgs">All organizations</Link>
+          {' · '}
+          <Link to={`/orgs/${slug}/members`}>Members</Link>
+        </p>
 
-      {error !== null && <p role="alert">{error}</p>}
-      {saved && <p role="status">Permissions saved.</p>}
+        {error !== null && (
+          <Alert tone="danger" onRetry={() => void refresh()}>
+            {error}
+          </Alert>
+        )}
+        {saved && <Alert tone="success">Permissions saved.</Alert>}
 
-      <p>
-        <label htmlFor="role-select">Role</label>
-        <select
-          id="role-select"
-          value={selectedRoleId ?? ''}
-          onChange={(event) => handleSelectRole(Number(event.target.value))}
-        >
-          {roles.map((role) => (
-            <option key={role.id} value={role.id}>
-              {role.name}
-              {role.is_system ? ' (system)' : ''}
-            </option>
-          ))}
-        </select>
-      </p>
+        {status === 'loading' && <Skeleton lines={5} />}
 
-      {selectedRole?.is_system === true && (
-        <p role="status">System roles are fixed. Create a custom role to choose your own permissions.</p>
-      )}
+        {status === 'loaded' && (
+          <>
+            <Field id="role-select" label="Role">
+              {(props) => (
+                <Select
+                  {...props}
+                  value={selectedRoleId ?? ''}
+                  onChange={(event) => handleSelectRole(Number(event.target.value))}
+                >
+                  {roles.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.name}
+                      {role.is_system ? ' (system)' : ''}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
 
-      <fieldset>
-        <legend>Permissions</legend>
-        {catalogue.map((permission) => (
-          <p key={permission.permission}>
-            <input
-              id={`permission-${permission.permission}`}
-              type="checkbox"
-              checked={selected.includes(permission.permission)}
-              disabled={locked}
-              onChange={() => toggle(permission.permission)}
-            />
-            <label htmlFor={`permission-${permission.permission}`}>
-              {permission.permission} — {permission.label}
-            </label>
-          </p>
-        ))}
-      </fieldset>
+            {selectedRole?.is_system === true && (
+              <Alert tone="info">System roles are fixed. Create a custom role to choose your own permissions.</Alert>
+            )}
 
-      <button type="button" disabled={locked || pending} onClick={() => void handleSave()}>
-        {pending ? 'Saving…' : 'Save permissions'}
-      </button>
+            <form onSubmit={handleSave}>
+              {groupByNamespace(catalogue).map(([namespace, permissions]) => (
+                <Card key={namespace} title={namespace}>
+                  {permissions.map((permission) => (
+                    <Checkbox
+                      key={permission.permission}
+                      id={`permission-${permission.permission}`}
+                      label={`${permission.permission} — ${permission.label}`}
+                      checked={selected.includes(permission.permission)}
+                      disabled={locked}
+                      onChange={() => toggle(permission.permission)}
+                    />
+                  ))}
+                </Card>
+              ))}
 
-      {mayManage && (
-        <form onSubmit={handleCreate} noValidate>
-          <h2>Create a role</h2>
-          <p>
-            <label htmlFor="new-role-name">Role name</label>
-            <input
-              id="new-role-name"
-              name="name"
-              type="text"
-              required
-              value={newRoleName}
-              onChange={(event) => setNewRoleName(event.target.value)}
-            />
-          </p>
-          <button type="submit" disabled={pending || newRoleName.trim() === ''}>
-            Create role
-          </button>
-        </form>
-      )}
-    </main>
+              <Button type="submit" variant="primary" loading={pending} disabled={locked}>
+                Save permissions
+              </Button>
+            </form>
+          </>
+        )}
+
+        {mayManage && status === 'loaded' && (
+          <form onSubmit={handleCreate} noValidate>
+            <h2>Create a role</h2>
+            <Field id="new-role-name" label="Role name" required>
+              {(props) => (
+                <Input
+                  {...props}
+                  name="name"
+                  type="text"
+                  value={newRoleName}
+                  onChange={(event) => setNewRoleName(event.target.value)}
+                />
+              )}
+            </Field>
+            <Button type="submit" variant="secondary" loading={pending} disabled={newRoleName.trim() === ''}>
+              Create role
+            </Button>
+          </form>
+        )}
+      </Card>
+
+      <Modal open={showDeleteConfirm} onClose={() => setShowDeleteConfirm(false)} title="Delete this role?">
+        <p>This permanently removes the role. Members holding it lose the permissions it grants.</p>
+        <Button variant="danger" loading={deletePending} onClick={() => void handleDelete()}>
+          Delete this role
+        </Button>
+        <Button variant="secondary" onClick={() => setShowDeleteConfirm(false)}>
+          Cancel
+        </Button>
+      </Modal>
+    </>
   )
 }

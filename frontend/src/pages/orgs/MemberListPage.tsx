@@ -6,6 +6,8 @@ import { ApiError } from '../../api/client'
 import { assignRole, inviteMember, listMembers, listRoles, removeMember } from '../../api/orgs'
 import type { MemberRow, RoleRow } from '../../api/orgs'
 import { usePermission } from '../../auth/usePermission'
+import { Alert, Badge, Button, Card, EmptyState, Field, Input, Modal, Select, Skeleton, Table } from '../../design'
+import type { Column } from '../../design'
 
 /**
  * Fetches only — no setState — so it can be shared between the mount effect
@@ -29,10 +31,12 @@ export function MemberListPage() {
 
   const [members, setMembers] = useState<MemberRow[]>([])
   const [roles, setRoles] = useState<RoleRow[]>([])
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRoleId, setInviteRoleId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [showInvite, setShowInvite] = useState(false)
 
   async function refresh() {
     try {
@@ -40,8 +44,11 @@ export function MemberListPage() {
       setMembers(data.members)
       setRoles(data.roles)
       setInviteRoleId((current) => current ?? data.roles[0]?.id ?? null)
+      setStatus('loaded')
+      setError(null)
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not load this organization.')
+      setStatus('error')
     }
   }
 
@@ -53,10 +60,12 @@ export function MemberListPage() {
         setMembers(data.members)
         setRoles(data.roles)
         setInviteRoleId((current) => current ?? data.roles[0]?.id ?? null)
+        setStatus('loaded')
       },
       (caught: unknown) => {
         if (cancelled) return
         setError(caught instanceof ApiError ? caught.message : 'Could not load this organization.')
+        setStatus('error')
       },
     )
     return () => {
@@ -72,6 +81,7 @@ export function MemberListPage() {
     try {
       await inviteMember(slug, inviteEmail, inviteRoleId)
       setInviteEmail('')
+      setShowInvite(false)
       await refresh()
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not send that invitation.')
@@ -102,81 +112,142 @@ export function MemberListPage() {
     }
   }
 
+  const memberColumn: Column<MemberRow> = {
+    key: 'member',
+    header: 'Member',
+    cell: (member) => (
+      <span data-testid={`member-${member.user_id}`}>
+        {member.email} <Badge>{member.role.name}</Badge>
+        {member.status === 'invited' && (
+          <>
+            {' '}
+            <Badge tone="warning">Invited</Badge>
+          </>
+        )}
+      </span>
+    ),
+  }
+
+  const roleColumn: Column<MemberRow> = {
+    key: 'role',
+    header: 'Role',
+    cell: (member) => (
+      <Field id={`role-${member.user_id}`} label={`Role for ${member.email}`}>
+        {(props) => (
+          <Select
+            {...props}
+            value={member.role.id}
+            onChange={(event) => void handleRoleChange(member.user_id, Number(event.target.value))}
+          >
+            {roles.map((role) => (
+              <option key={role.id} value={role.id}>
+                {role.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+    ),
+  }
+
+  const actionsColumn: Column<MemberRow> = {
+    key: 'actions',
+    header: 'Manage',
+    align: 'end',
+    cell: (member) => (
+      <Button variant="danger" size="sm" onClick={() => void handleRemove(member.user_id)}>
+        Remove {member.email}
+      </Button>
+    ),
+  }
+
+  const columns: Column<MemberRow>[] = [
+    memberColumn,
+    ...(mayManageRoles ? [roleColumn] : []),
+    ...(mayRemove ? [actionsColumn] : []),
+  ]
+
   return (
-    <main>
-      <h1>Members of {slug}</h1>
-      <p>
-        <Link to="/orgs">All organizations</Link>
-        {' · '}
-        <Link to={`/orgs/${slug}/roles`}>Roles</Link>
-      </p>
+    <>
+      <Card
+        title={`Members of ${slug}`}
+        actions={
+          mayInvite && (
+            <Button variant="primary" onClick={() => setShowInvite(true)}>
+              Invite a member
+            </Button>
+          )
+        }
+      >
+        <p>
+          <Link to="/orgs">All organizations</Link>
+          {' · '}
+          <Link to={`/orgs/${slug}/roles`}>Roles</Link>
+        </p>
 
-      {error !== null && <p role="alert">{error}</p>}
+        {error !== null && (
+          <Alert tone="danger" onRetry={() => void refresh()}>
+            {error}
+          </Alert>
+        )}
 
-      <ul>
-        {members.map((member) => (
-          <li key={member.user_id} data-testid={`member-${member.user_id}`}>
-            {member.email} — {member.role.name} ({member.status}){' '}
-            {mayManageRoles && (
-              <>
-                <label htmlFor={`role-${member.user_id}`}>Role for {member.email}</label>
-                <select
-                  id={`role-${member.user_id}`}
-                  value={member.role.id}
-                  onChange={(event) => void handleRoleChange(member.user_id, Number(event.target.value))}
-                >
-                  {roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </select>
-              </>
-            )}
-            {mayRemove && (
-              <button type="button" onClick={() => void handleRemove(member.user_id)}>
-                Remove {member.email}
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
+        {status === 'loading' && <Skeleton lines={5} />}
 
-      {/* Hidden without the permission — a UX affordance. HasOrgPermission
-          rejects the request regardless of whether this form was rendered. */}
-      {mayInvite && (
+        {status === 'loaded' && (
+          <Table
+            caption="Members"
+            rows={members}
+            rowKey={(member) => String(member.user_id)}
+            empty={
+              <EmptyState
+                title="No members yet"
+                description="Invite someone to get this organization started."
+                action={mayInvite ? { label: 'Invite a member', onClick: () => setShowInvite(true) } : undefined}
+              />
+            }
+            columns={columns}
+          />
+        )}
+      </Card>
+
+      <Modal open={showInvite} onClose={() => setShowInvite(false)} title="Invite a member">
+        {/* Hidden without the permission — a UX affordance. HasOrgPermission
+            rejects the request regardless of whether this form was rendered. */}
         <form onSubmit={handleInvite} noValidate>
-          <h2>Invite a member</h2>
-          <p>
-            <label htmlFor="invite-email">Invite by email</label>
-            <input
-              id="invite-email"
-              name="email"
-              type="email"
-              required
-              value={inviteEmail}
-              onChange={(event) => setInviteEmail(event.target.value)}
-            />
-          </p>
-          <p>
-            <label htmlFor="invite-role">Invite as role</label>
-            <select
-              id="invite-role"
-              value={inviteRoleId ?? ''}
-              onChange={(event) => setInviteRoleId(Number(event.target.value))}
-            >
-              {roles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
-          </p>
-          <button type="submit" disabled={pending || inviteRoleId === null}>
-            {pending ? 'Sending…' : 'Send invitation'}
-          </button>
+          <Field id="invite-email" label="Invite by email" required>
+            {(props) => (
+              <Input
+                {...props}
+                name="email"
+                type="email"
+                autoComplete="email"
+                value={inviteEmail}
+                onChange={(event) => setInviteEmail(event.target.value)}
+              />
+            )}
+          </Field>
+
+          <Field id="invite-role" label="Invite as role">
+            {(props) => (
+              <Select
+                {...props}
+                value={inviteRoleId ?? ''}
+                onChange={(event) => setInviteRoleId(Number(event.target.value))}
+              >
+                {roles.map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+
+          <Button type="submit" variant="primary" loading={pending} disabled={inviteRoleId === null}>
+            Send invitation
+          </Button>
         </form>
-      )}
-    </main>
+      </Modal>
+    </>
   )
 }
