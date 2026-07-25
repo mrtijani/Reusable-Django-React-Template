@@ -11,13 +11,16 @@
   /* white-space: nowrap is deliberate (a button's label wrapping mid-word
      reads as broken), but combined with a label the app doesn't control —
      e.g. MemberListPage's "Remove {email}" — that can force the button
-     wider than a narrow table cell/row. max-width + ellipsis turns that into
-     a visual truncation instead of horizontal overflow; the accessible name
-     (what a screen reader announces, and what e2e's getByRole matches
-     against) is the full DOM text regardless, so nothing is lost but pixels. */
+     wider than a narrow table cell/row. max-width + overflow:hidden stops
+     the button itself from widening its container; the actual ellipsis
+     truncation happens on .label below, not here — text-overflow: ellipsis
+     has no effect on this element because it's a flex container with
+     multiple children (icon + label span), not a single text node. The
+     accessible name (what a screen reader announces, and what e2e's
+     getByRole matches against) is the full DOM text regardless, so nothing
+     is lost but pixels. */
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
   border: 1px solid transparent;
@@ -77,6 +80,13 @@
 
 .danger:hover:not(:disabled) {
   background-color: var(--danger-hover);
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .spinner {

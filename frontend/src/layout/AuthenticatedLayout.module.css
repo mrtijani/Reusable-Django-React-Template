@@ -13,10 +13,20 @@
      (verified live), so this uses a plain, fixed cap instead: simple,
      comfortably fits every icon alongside it at the narrowest supported
      width, and does not depend on ambient flex-shrink math resolving the
-     way three nested components hope it will. */
-  max-width: 9ch;
+     way three nested components hope it will.
+     The cap is generous on desktop (most emails show in full) and only
+     tightens at small viewports, where the header is tightest for room;
+     title= on the wrapping span recovers the full address on hover for
+     sighted mouse users regardless of viewport. */
+  max-width: 20ch;
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: bottom;
+}
+
+@media (max-width: 640px) {
+  .accountLabel {
+    max-width: 8ch;
+  }
 }

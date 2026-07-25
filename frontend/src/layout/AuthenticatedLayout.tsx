@@ -40,7 +40,11 @@ export function AuthenticatedLayout() {
           <NotificationBell />
           <ThemeToggle />
           <DropdownMenu
-            label={<span className={styles.accountLabel}>{user?.email ?? 'Account'}</span>}
+            label={
+              <span className={styles.accountLabel} title={user?.email ?? undefined}>
+                {user?.email ?? 'Account'}
+              </span>
+            }
             items={[
               { key: 'orgs', label: 'Switch organization', onSelect: () => void navigate('/orgs') },
               { key: 'prefs', label: 'Notification preferences', onSelect: () => void navigate('/notifications/preferences') },
