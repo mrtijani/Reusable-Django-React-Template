@@ -4,6 +4,9 @@ import { Link } from 'react-router'
 
 import { ApiError } from '../../api/client'
 import { useAuth } from '../../auth/AuthProvider'
+import { Alert, Button, Field, Input } from '../../design'
+import { AuthLayout } from './AuthLayout'
+import styles from './AuthLayout.module.css'
 
 export function RegisterPage() {
   const { register } = useAuth()
@@ -33,111 +36,98 @@ export function RegisterPage() {
 
   if (done) {
     return (
-      <main>
-        <h1>Check your email</h1>
-        <p role="status">
-          We sent a verification link to {email}. The account stays inactive until the link is opened.
-        </p>
-        <p>
-          <Link to="/login">Back to sign in</Link>
-        </p>
-      </main>
+      <AuthLayout title="Check your email" footer={<Link to="/login">Back to sign in</Link>}>
+        <Alert tone="success">
+          We sent a verification link to {email}. The account stays inactive until the link is
+          opened.
+        </Alert>
+      </AuthLayout>
     )
   }
 
   return (
-    <main>
-      <h1>Create an account</h1>
-      <form onSubmit={handleSubmit} noValidate>
+    <AuthLayout title="Create an account" footer={<Link to="/login">Already have an account?</Link>}>
+      <form className={styles.form} onSubmit={handleSubmit} noValidate>
         {error !== null && (
-          <p role="alert" id="register-error">
+          <Alert tone="danger" id="register-error">
             {error}
-          </p>
+          </Alert>
         )}
 
-        <p>
-          <label htmlFor="register-first-name">First name</label>
-          <input
-            id="register-first-name"
-            name="firstName"
-            type="text"
-            autoComplete="given-name"
-            required
-            value={firstName}
-            aria-describedby={error === null ? undefined : 'register-error'}
-            onChange={(event) => setFirstName(event.target.value)}
-          />
-        </p>
+        <Field id="register-first-name" label="First name" required>
+          {(props) => (
+            <Input
+              {...props}
+              name="firstName"
+              type="text"
+              autoComplete="given-name"
+              value={firstName}
+              onChange={(event) => setFirstName(event.target.value)}
+            />
+          )}
+        </Field>
 
-        <p>
-          <label htmlFor="register-last-name">Last name</label>
-          <input
-            id="register-last-name"
-            name="lastName"
-            type="text"
-            autoComplete="family-name"
-            required
-            value={lastName}
-            aria-describedby={error === null ? undefined : 'register-error'}
-            onChange={(event) => setLastName(event.target.value)}
-          />
-        </p>
+        <Field id="register-last-name" label="Last name" required>
+          {(props) => (
+            <Input
+              {...props}
+              name="lastName"
+              type="text"
+              autoComplete="family-name"
+              value={lastName}
+              onChange={(event) => setLastName(event.target.value)}
+            />
+          )}
+        </Field>
 
-        <p>
-          <label htmlFor="register-email">Email</label>
-          <input
-            id="register-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            aria-describedby={error === null ? undefined : 'register-error'}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </p>
+        <Field id="register-email" label="Email" required>
+          {(props) => (
+            <Input
+              {...props}
+              name="email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          )}
+        </Field>
 
-        <p>
-          <label htmlFor="register-password">Password</label>
-          <input
-            id="register-password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            aria-describedby={error === null ? undefined : 'register-error'}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </p>
+        <Field id="register-password" label="Password" required>
+          {(props) => (
+            <Input
+              {...props}
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          )}
+        </Field>
 
-        <p>
-          <label htmlFor="register-organization-name">Organization name</label>
-          <input
-            id="register-organization-name"
-            name="organizationName"
-            type="text"
-            autoComplete="organization"
-            required
-            value={organizationName}
-            aria-describedby={error === null ? undefined : 'register-error'}
-            onChange={(event) => setOrganizationName(event.target.value)}
-          />
-        </p>
+        <Field
+          id="register-organization-name"
+          label="Organization name"
+          required
+          hint="You're naming your own organization and will become its Owner — you can rename it later in organization settings."
+        >
+          {(props) => (
+            <Input
+              {...props}
+              name="organizationName"
+              type="text"
+              autoComplete="organization"
+              value={organizationName}
+              onChange={(event) => setOrganizationName(event.target.value)}
+            />
+          )}
+        </Field>
 
-        <p id="register-org-note">
-          You&apos;re naming your own organization and will become its Owner — you can rename it later in
-          organization settings.
-        </p>
-
-        <button type="submit" disabled={pending}>
+        <Button type="submit" variant="primary" fullWidth loading={pending}>
           {pending ? 'Creating…' : 'Create account'}
-        </button>
+        </Button>
       </form>
-
-      <p>
-        <Link to="/login">Already have an account?</Link>
-      </p>
-    </main>
+    </AuthLayout>
   )
 }

@@ -1,0 +1,19 @@
+.wrapper {
+  position: relative;
+  display: inline-flex;
+}
+
+.bubble {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 60;
+  padding: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--text-inverse);
+  white-space: nowrap;
+  background-color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  transform: translateX(-50%);
+}

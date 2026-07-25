@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { expect, test } from '@playwright/test'
 
+import { expectNoHorizontalOverflow } from './mobile-overflow'
+
 /**
  * The billing flow against the real running stack (browser -> Vite -> Django
  * -> Postgres / Redis, and the webhook path Paystack itself would use).
@@ -110,22 +112,29 @@ test('subscribe, replay a signed Paystack webhook, and see the subscription acti
   await page.getByLabel('Organization name').fill(organizationName)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 
   const token = issueVerificationToken(owner)
   await page.goto(`/verify?token=${encodeURIComponent(token)}`)
   await expect(page.getByTestId('verify-result')).toContainText('confirmed')
+  await expectNoHorizontalOverflow(page)
 
   await page.goto('/login')
   await page.getByLabel('Email').fill(owner)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 
   // --- find the org this registration created, and its slug -----------------
   await page.goto('/orgs')
-  const membershipRow = page.getByRole('listitem').filter({ hasText: organizationName })
+  const membershipRow = page.getByRole('row').filter({ hasText: organizationName })
   await expect(membershipRow).toBeVisible()
-  const testId = await membershipRow.getAttribute('data-testid')
+  await expectNoHorizontalOverflow(page)
+  // The organization switcher renders memberships as a Table (Task 16); the
+  // stable identifier is now the `membership-<slug>` testid on the name cell's
+  // span, not the row itself.
+  const testId = await membershipRow.locator('[data-testid^="membership-"]').getAttribute('data-testid')
   expect(testId).not.toBeNull()
   const slug = (testId ?? '').replace(/^membership-/, '')
   expect(slug).not.toBe('')
@@ -134,6 +143,7 @@ test('subscribe, replay a signed Paystack webhook, and see the subscription acti
   await page.goto(`/orgs/${slug}/billing`)
   await expect(page.getByTestId('current-plan')).toContainText('No active subscription')
   await expect(page.getByTestId('plan-e2e-demo')).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 
   // The stub gateway returns a real-looking but unreachable authorization_url
   // (https://pay.test/<reference>) that the page then navigates the browser
@@ -181,4 +191,5 @@ test('subscribe, replay a signed Paystack webhook, and see the subscription acti
   await page.goto(`/orgs/${slug}/billing`)
   await expect(page.getByTestId('current-plan')).toContainText('E2E Demo')
   await expect(page.getByTestId('current-plan')).toContainText('active')
+  await expectNoHorizontalOverflow(page)
 })

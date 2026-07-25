@@ -3,6 +3,9 @@ import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { ApiError, api } from '../../api/client'
+import { Alert, Button, Field, Input } from '../../design'
+import { AuthLayout } from './AuthLayout'
+import styles from './AuthLayout.module.css'
 
 export function ResetPasswordPage() {
   const [searchParams] = useSearchParams()
@@ -31,54 +34,46 @@ export function ResetPasswordPage() {
 
   if (token === null) {
     return (
-      <main>
-        <h1>Choose a new password</h1>
-        <p role="alert">This link is missing its reset token.</p>
-        <p>
-          <Link to="/forgot-password">Request a new link</Link>
-        </p>
-      </main>
+      <AuthLayout title="Choose a new password" footer={<Link to="/forgot-password">Request a new link</Link>}>
+        <Alert tone="danger">This link is missing its reset token.</Alert>
+      </AuthLayout>
     )
   }
 
   if (done) {
     return (
-      <main>
-        <h1>Password changed</h1>
-        <p role="status">Your password is set. Existing sessions were signed out.</p>
-        <p>
-          <Link to="/login">Sign in</Link>
-        </p>
-      </main>
+      <AuthLayout title="Password changed" footer={<Link to="/login">Sign in</Link>}>
+        <Alert tone="success">Your password is set. Existing sessions were signed out.</Alert>
+      </AuthLayout>
     )
   }
 
   return (
-    <main>
-      <h1>Choose a new password</h1>
-      <form onSubmit={handleSubmit} noValidate>
+    <AuthLayout title="Choose a new password">
+      <form className={styles.form} onSubmit={handleSubmit} noValidate>
         {error !== null && (
-          <p role="alert" id="reset-error">
+          <Alert tone="danger" id="reset-error">
             {error}
-          </p>
+          </Alert>
         )}
-        <p>
-          <label htmlFor="reset-password">New password</label>
-          <input
-            id="reset-password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            aria-describedby={error === null ? undefined : 'reset-error'}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </p>
-        <button type="submit" disabled={pending}>
+
+        <Field id="reset-password" label="New password" required>
+          {(props) => (
+            <Input
+              {...props}
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          )}
+        </Field>
+
+        <Button type="submit" variant="primary" fullWidth loading={pending}>
           {pending ? 'Saving…' : 'Set password'}
-        </button>
+        </Button>
       </form>
-    </main>
+    </AuthLayout>
   )
 }

@@ -1,0 +1,59 @@
+---
+import Base from '../layouts/Base.astro'
+import Container from '../components/Container.astro'
+import LegalNotice from '../components/LegalNotice.astro'
+
+// Headings below are the standard sections a real privacy policy needs. Each body is ONE
+// sentence describing what belongs there — never invented policy. LegalNotice makes that
+// explicit to anyone viewing the page.
+const sections = [
+  {
+    heading: 'Information we collect',
+    body: 'This section should list every category of personal data the product actually collects, such as account details, usage data, and payment information.',
+  },
+  {
+    heading: 'How we use it',
+    body: 'This section should state the specific purposes data is used for — operating the service, billing, support, and any analytics or marketing, named individually.',
+  },
+  {
+    heading: 'Retention',
+    body: 'This section should state how long each category of data is kept and what happens to it after an account is closed or deleted.',
+  },
+  {
+    heading: 'Your rights',
+    body: 'This section should describe the rights users have over their data — access, correction, export, and deletion — and how to exercise them.',
+  },
+  {
+    heading: 'Contact',
+    body: 'This section should give a real way to reach the product owner about privacy questions, such as an email address or postal address where required.',
+  },
+]
+---
+
+<Base
+  title="Privacy policy"
+  description="Placeholder privacy policy for the template. Has not been reviewed by a lawyer — replace before launch."
+>
+  <Container width="prose">
+    <article class="legal">
+      <h1>Privacy policy</h1>
+      <LegalNotice />
+      <div class="prose">
+        {
+          sections.map((section) => (
+            <section>
+              <h2>{section.heading}</h2>
+              <p>{section.body}</p>
+            </section>
+          ))
+        }
+      </div>
+    </article>
+  </Container>
+</Base>
+
+<style>
+  .legal {
+    padding-block: var(--space-12);
+  }
+</style>

@@ -1,0 +1,5 @@
+.a {
+  color: var(--text-primary);
+  /* 44px minimum touch target — see #1a2b3c */
+  padding: var(--space-2);
+}

@@ -24,7 +24,8 @@ Write-Host '==> backend: environment delivery guard'
 # hand-enumerated here, so a newly documented variable is covered automatically.
 $hostOrFrontendOnly = @(
     'BACKEND_PORT', 'FRONTEND_PORT', 'WEBSITE_PORT', 'POSTGRES_PORT_HOST', 'REDIS_PORT_HOST',
-    'VITE_API_BASE_URL', 'VITE_NOTIFICATION_POLL_INTERVAL_MS', 'INTERNAL_API_BASE_URL', 'PUBLIC_SITE_URL'
+    'VITE_API_BASE_URL', 'VITE_NOTIFICATION_POLL_INTERVAL_MS', 'INTERNAL_API_BASE_URL', 'PUBLIC_SITE_URL',
+    'DESIGN_TOKENS_DIR'
 )
 $containerEnv = docker compose exec -T backend printenv
 $declaredVars = Select-String -Path '.env.example' -Pattern '^[A-Z_][A-Z0-9_]*=' |
@@ -65,6 +66,16 @@ Invoke-Step 'backend: ruff'          { docker compose exec -T backend ruff check
 Invoke-Step 'backend: ruff format'   { docker compose exec -T backend ruff format --check . }
 Invoke-Step 'backend: mypy'          { docker compose exec -T backend mypy . }
 Invoke-Step 'backend: pytest'        { docker compose exec -T backend pytest -v }
+
+Invoke-Step 'design tokens: sync check' {
+    & powershell -File scripts/sync-tokens.ps1 | Out-Null
+    git diff --quiet -- frontend/src/styles/tokens.generated.css website/src/styles/tokens.generated.css
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error 'Generated token copies are stale. Run scripts/sync-tokens.ps1 and commit the result.'
+        git --no-pager diff --stat -- frontend/src/styles/tokens.generated.css website/src/styles/tokens.generated.css
+        exit 1
+    }
+}
 
 Invoke-Step 'frontend: OpenAPI type drift check' {
     # Regenerates frontend/src/api/schema.d.ts from the backend's live OpenAPI schema and

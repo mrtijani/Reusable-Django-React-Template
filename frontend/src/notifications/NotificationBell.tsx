@@ -8,9 +8,15 @@
  *
  * This component renders permission-free data: the backend scopes every response
  * to the authenticated caller, so there is nothing to gate in the UI.
+ *
+ * The panel is a Card in a positioned container rather than DropdownMenu: its rows
+ * need a title, a body, an optional deep link, and a per-row "Mark read" action —
+ * richer than DropdownMenu's MenuItem (a single label + onSelect) supports. It
+ * reproduces DropdownMenu's own Escape-closes / click-outside-closes / focus-returns
+ * behaviour by hand so the interaction contract stays identical.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   listNotifications,
@@ -19,6 +25,8 @@ import {
   unreadCount,
   type NotificationRow,
 } from '../api/notifications'
+import { Alert, Badge, Button, Card, EmptyState } from '../design'
+import styles from './NotificationBell.module.css'
 
 const POLL_INTERVAL_MS = Number(
   import.meta.env.VITE_NOTIFICATION_POLL_INTERVAL_MS ?? 60000,
@@ -54,6 +62,14 @@ export function NotificationBell() {
   const [rows, setRows] = useState<NotificationRow[]>([])
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const wrapperRef = useRef<HTMLDivElement>(null)
+
+  const close = useCallback((returnFocus: boolean) => {
+    setOpen(false)
+    if (returnFocus) triggerRef.current?.focus()
+  }, [])
 
   // Polls the badge count only. The `cancelled` flag follows this repo's
   // existing convention (see HomePage) for dropping a stale response after
@@ -102,6 +118,28 @@ export function NotificationBell() {
     }
   }, [open])
 
+  // Escape closes and returns focus to the trigger — the same contract
+  // DropdownMenu's own keydown handler provides.
+  useEffect(() => {
+    if (!open) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') close(true)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [open, close])
+
+  // A click outside the wrapper closes without stealing focus back — mirrors
+  // DropdownMenu's document mousedown listener.
+  useEffect(() => {
+    if (!open) return
+    function onDocumentMouseDown(event: MouseEvent) {
+      if (wrapperRef.current?.contains(event.target as Node) !== true) close(false)
+    }
+    document.addEventListener('mousedown', onDocumentMouseDown)
+    return () => document.removeEventListener('mousedown', onDocumentMouseDown)
+  }, [open, close])
+
   // These update local state from the mutation's own response rather than
   // re-polling unreadCount()/listNotifications(): the dedicated count endpoint
   // is polled on its own cadence, and re-fetching immediately after a write
@@ -132,54 +170,67 @@ export function NotificationBell() {
   }
 
   return (
-    <div className="notification-bell">
-      <button type="button" aria-label="Notifications" onClick={() => setOpen(!open)}>
+    <div className={styles.wrapper} ref={wrapperRef}>
+      <Button
+        ref={triggerRef}
+        variant="ghost"
+        aria-label="Notifications"
+        aria-haspopup="true"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
         Notifications
-        {unread > 0 && <span data-testid="unread-badge">{unread}</span>}
-      </button>
+        {unread > 0 && (
+          <span data-testid="unread-badge">
+            <Badge tone="danger">{unread}</Badge>
+          </span>
+        )}
+      </Button>
 
       {open && (
-        <div role="menu" className="notification-bell__panel">
-          <div className="notification-bell__header">
-            <strong>Notifications</strong>
-            {unread > 0 && (
-              <button type="button" onClick={() => void onMarkAllRead()}>
-                Mark all read
-              </button>
+        <div className={styles.panel}>
+          <Card
+            title="Notifications"
+            actions={
+              unread > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => void onMarkAllRead()}>
+                  Mark all read
+                </Button>
+              )
+            }
+          >
+            {error !== null && <Alert tone="danger">{error}</Alert>}
+
+            {rows.length === 0 ? (
+              <EmptyState title="You're all caught up" />
+            ) : (
+              <ul className={styles.list}>
+                {rows.map((row) => {
+                  const link = deepLinkFor(row)
+                  return (
+                    <li key={row.id} className={styles.row} data-unread={row.read_at === null ? 'true' : 'false'}>
+                      <p className={styles.title}>{row.title}</p>
+                      <p>{row.body}</p>
+                      {link !== null && (
+                        <p>
+                          <a href={link}>View details</a>
+                        </p>
+                      )}
+                      {row.read_at === null && (
+                        <Button variant="secondary" size="sm" onClick={() => void onMarkRead(row.id)}>
+                          Mark read
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
             )}
-          </div>
 
-          {error && <p role="alert">{error}</p>}
-
-          {rows.length === 0 ? (
-            <p>Nothing yet.</p>
-          ) : (
-            <ul>
-              {rows.map((row) => {
-                const link = deepLinkFor(row)
-                return (
-                  <li key={row.id} data-unread={row.read_at === null ? 'true' : 'false'}>
-                    <p>{row.title}</p>
-                    <p>{row.body}</p>
-                    {link !== null && (
-                      <p>
-                        <a href={link}>View details</a>
-                      </p>
-                    )}
-                    {row.read_at === null && (
-                      <button type="button" onClick={() => void onMarkRead(row.id)}>
-                        Mark read
-                      </button>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-
-          <p className="notification-bell__footer">
-            <a href="/settings/notifications">Notification preferences</a>
-          </p>
+            <p className={styles.footer}>
+              <a href="/notifications/preferences">Notification preferences</a>
+            </p>
+          </Card>
         </div>
       )}
     </div>

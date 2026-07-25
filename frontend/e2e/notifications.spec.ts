@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process'
 
 import { expect, test } from '@playwright/test'
 
+import { expectNoHorizontalOverflow } from './mobile-overflow'
+
 /**
  * The notification slice against the real stack.
  *
@@ -11,9 +13,11 @@ import { expect, test } from '@playwright/test'
  * notification failure. Mirrors how the identity spec uses
  * issue_verification_token.
  *
- * The bell is mounted only on /orgs (this app has no shared authenticated
- * shell — see App.tsx), so both tests navigate there rather than to `/`. The
- * bell's unread COUNT polls on an interval, but its notification LIST is
+ * The bell now lives in the AuthenticatedLayout header (Task 18's AppShell),
+ * so it is present on every protected route; the tests still navigate to
+ * /orgs since that page is already needed to prove the org context, and the
+ * bell being reachable there proves it as well as anywhere. The bell's
+ * unread COUNT polls on an interval, but its notification LIST is
  * fetched only on a closed -> open transition (see NotificationBell.tsx), so
  * the flow below opens the panel after emitting rather than relying on a poll
  * to have populated it.
@@ -64,9 +68,16 @@ async function registerVerifyAndSignIn(
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 }
 
 test('a notification reaches the bell and can be marked read', async ({ page }) => {
+  // This spec shells out to `docker compose exec` twice (issueVerificationToken
+  // inside registerVerifyAndSignIn, then emitDemoNotification) — see
+  // billing.spec.ts's identical rationale for why that alone can approach the
+  // default 30s budget on a loaded host. Every assertion below is unchanged.
+  test.setTimeout(90_000)
+
   const email = uniqueEmail('notify')
   const title = `Maintenance ${Date.now()}`
 
@@ -81,6 +92,7 @@ test('a notification reaches the bell and can be marked read', async ({ page }) 
   await page.goto('/orgs')
   const bell = page.getByRole('button', { name: 'Notifications' })
   await expect(bell).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 
   // --- the notification appears --------------------------------------------
   emitDemoNotification(email, title)
@@ -96,13 +108,19 @@ test('a notification reaches the bell and can be marked read', async ({ page }) 
   // panel now to see the emitted notification's title rendered.
   await bell.click()
   await expect(page.getByText(title)).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 
   // --- and can be marked read ----------------------------------------------
   await page.getByRole('button', { name: 'Mark read' }).first().click()
   await expect(page.getByTestId('unread-badge')).toHaveCount(0)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('notification preferences persist across a reload', async ({ page }) => {
+  // Same docker-exec-latency rationale as the test above (one exec here,
+  // via registerVerifyAndSignIn's issueVerificationToken).
+  test.setTimeout(60_000)
+
   const email = uniqueEmail('prefs')
 
   await registerVerifyAndSignIn(page, {
@@ -112,7 +130,8 @@ test('notification preferences persist across a reload', async ({ page }) => {
     organizationName: `Prefs Test Org ${Date.now()}`,
   })
 
-  await page.goto('/settings/notifications')
+  await page.goto('/notifications/preferences')
+  await expectNoHorizontalOverflow(page)
   // Selected by aria-label of the form "<Category label> — <channel label>"
   // (an EM DASH, not a hyphen) — see PreferencesPage.tsx.
   const billingEmail = page.getByLabel('Billing and subscription — email')
@@ -126,7 +145,9 @@ test('notification preferences persist across a reload', async ({ page }) => {
   // settles instead of asserting against the click's immediate DOM state.
   await billingEmail.click()
   await expect(billingEmail).not.toBeChecked()
+  await expectNoHorizontalOverflow(page)
 
   await page.reload()
   await expect(page.getByLabel('Billing and subscription — email')).not.toBeChecked()
+  await expectNoHorizontalOverflow(page)
 })

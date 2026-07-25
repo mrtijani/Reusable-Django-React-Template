@@ -1,0 +1,24 @@
+{
+  // Vitest test files (and test-setup.ts) may use Node APIs — e.g.
+  // token-drift.test.ts reads files with node:fs/node:path. They are
+  // typechecked as a separate project so "node" ambient globals never leak
+  // into browser app code via the shared "src" include in tsconfig.json.
+  // `pnpm typecheck` runs both projects.
+  //
+  // src/design/tests/**/*.ts also covers non-`.test.ts` test-support helpers
+  // (e.g. no-hardcoded-values.ts, imported by no-hardcoded-values.test.ts)
+  // that use node:fs but are not themselves test files — they live under
+  // tests/ and are excluded from the app's own src include below, so they
+  // need to be picked up here instead of gaining node types app-wide.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom", "node"]
+  },
+  "include": [
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/test-setup.ts",
+    "src/design/tests/**/*.ts"
+  ],
+  "exclude": []
+}

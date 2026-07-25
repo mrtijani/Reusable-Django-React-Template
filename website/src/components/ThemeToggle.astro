@@ -1,0 +1,58 @@
+<button type="button" id="theme-toggle" aria-label="Switch theme">
+  <span aria-hidden="true" data-theme-icon>☾</span>
+</button>
+
+<style>
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--tap-target-min);
+    min-height: var(--tap-target-min);
+    color: var(--text-muted);
+    cursor: pointer;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+  }
+
+  button:hover {
+    color: var(--text-primary);
+    background-color: var(--surface-hover);
+  }
+</style>
+
+<script is:inline>
+  ;(function () {
+    var button = document.getElementById('theme-toggle')
+    var icon = button && button.querySelector('[data-theme-icon]')
+    if (!button || !icon) return
+
+    function resolved() {
+      var explicit = document.documentElement.getAttribute('data-theme')
+      if (explicit === 'light' || explicit === 'dark') return explicit
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    }
+
+    function paint() {
+      var current = resolved()
+      icon.textContent = current === 'dark' ? '☀' : '☾'
+      button.setAttribute('aria-label', 'Switch to ' + (current === 'dark' ? 'light' : 'dark') + ' theme')
+    }
+
+    button.addEventListener('click', function () {
+      var next = resolved() === 'dark' ? 'light' : 'dark'
+      document.documentElement.setAttribute('data-theme', next)
+      try {
+        // Same key as the React app's THEME_STORAGE_KEY, so a visitor who
+        // chooses a theme on the site keeps it when they open the app.
+        window.localStorage.setItem('app-theme', next)
+      } catch (e) {
+        /* storage blocked: the choice simply will not survive navigation */
+      }
+      paint()
+    })
+
+    paint()
+  })()
+</script>

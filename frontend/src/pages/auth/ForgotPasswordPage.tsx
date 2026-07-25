@@ -3,6 +3,9 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router'
 
 import { api } from '../../api/client'
+import { Alert, Button, Field, Input } from '../../design'
+import { AuthLayout } from './AuthLayout'
+import styles from './AuthLayout.module.css'
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
@@ -27,39 +30,32 @@ export function ForgotPasswordPage() {
 
   if (done) {
     return (
-      <main>
-        <h1>Check your email</h1>
-        <p role="status">If {email} has an account, a reset link is on its way. It expires in one hour.</p>
-        <p>
-          <Link to="/login">Back to sign in</Link>
-        </p>
-      </main>
+      <AuthLayout title="Check your email" footer={<Link to="/login">Back to sign in</Link>}>
+        <Alert tone="info">If {email} has an account, a reset link is on its way. It expires in one hour.</Alert>
+      </AuthLayout>
     )
   }
 
   return (
-    <main>
-      <h1>Reset your password</h1>
-      <form onSubmit={handleSubmit} noValidate>
-        <p>
-          <label htmlFor="forgot-email">Email</label>
-          <input
-            id="forgot-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </p>
-        <button type="submit" disabled={pending}>
+    <AuthLayout title="Reset your password" footer={<Link to="/login">Back to sign in</Link>}>
+      <form className={styles.form} onSubmit={handleSubmit} noValidate>
+        <Field id="forgot-email" label="Email" required>
+          {(props) => (
+            <Input
+              {...props}
+              name="email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          )}
+        </Field>
+
+        <Button type="submit" variant="primary" fullWidth loading={pending}>
           {pending ? 'Sending…' : 'Send reset link'}
-        </button>
+        </Button>
       </form>
-      <p>
-        <Link to="/login">Back to sign in</Link>
-      </p>
-    </main>
+    </AuthLayout>
   )
 }

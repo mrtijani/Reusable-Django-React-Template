@@ -1,0 +1,12 @@
+.pagination {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3) 0;
+}
+
+.status {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}

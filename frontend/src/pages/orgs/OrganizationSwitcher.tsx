@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 
 import { useAuth } from '../../auth/AuthProvider'
+import { Badge, Card, EmptyState, Field, Select, Table } from '../../design'
 
 /**
  * Chooses which organization the rest of the app is scoped to.
@@ -13,38 +14,61 @@ export function OrganizationSwitcher() {
   const { memberships, activeOrganization, selectOrganization } = useAuth()
 
   return (
-    <main>
-      <h1>Organizations</h1>
+    <>
+      <Card title="Active organization">
+        <Field id="org-switcher" label="Active organization">
+          {(props) => (
+            <Select
+              {...props}
+              value={activeOrganization?.slug ?? ''}
+              onChange={(event) => void selectOrganization(event.target.value)}
+            >
+              {activeOrganization === null && <option value="">Choose one…</option>}
+              {memberships.map((membership) => (
+                <option key={membership.slug} value={membership.slug}>
+                  {membership.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      </Card>
 
-      {memberships.length === 0 && <p role="status">You are not a member of any organization yet.</p>}
-
-      <p>
-        <label htmlFor="org-switcher">Active organization</label>
-        <select
-          id="org-switcher"
-          value={activeOrganization?.slug ?? ''}
-          onChange={(event) => void selectOrganization(event.target.value)}
-        >
-          {activeOrganization === null && <option value="">Choose one…</option>}
-          {memberships.map((membership) => (
-            <option key={membership.slug} value={membership.slug}>
-              {membership.name}
-            </option>
-          ))}
-        </select>
-      </p>
-
-      <ul>
-        {memberships.map((membership) => (
-          <li key={membership.slug} data-testid={`membership-${membership.slug}`}>
-            {membership.name} — {membership.role}
-            {' · '}
-            <Link to={`/orgs/${membership.slug}/members`}>Members</Link>
-            {' · '}
-            <Link to={`/orgs/${membership.slug}/roles`}>Roles</Link>
-          </li>
-        ))}
-      </ul>
-    </main>
+      <Card title="Your organizations">
+        <Table
+          caption="Your organizations"
+          rows={memberships}
+          rowKey={(membership) => membership.slug}
+          empty={
+            <EmptyState
+              title="You are not a member of any organization yet"
+              description="Ask an administrator to invite you, or create your own from the registration page."
+            />
+          }
+          columns={[
+            {
+              key: 'name',
+              header: 'Organization',
+              cell: (membership) => (
+                <span data-testid={`membership-${membership.slug}`}>{membership.name}</span>
+              ),
+            },
+            { key: 'role', header: 'Role', cell: (membership) => <Badge>{membership.role}</Badge> },
+            {
+              key: 'actions',
+              header: 'Manage',
+              align: 'end',
+              cell: (membership) => (
+                <>
+                  <Link to={`/orgs/${membership.slug}/members`}>Members</Link>
+                  {' · '}
+                  <Link to={`/orgs/${membership.slug}/roles`}>Roles</Link>
+                </>
+              ),
+            },
+          ]}
+        />
+      </Card>
+    </>
   )
 }

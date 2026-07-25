@@ -1,0 +1,6 @@
+.a {
+  padding: 33px; /* note about spacing */
+}
+.b {
+  /* legacy: was 12px */ font-size: 20px;
+}

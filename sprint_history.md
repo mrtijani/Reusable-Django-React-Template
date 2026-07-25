@@ -3,6 +3,11 @@
 Completed sprints, newest first. Append an entry when a sprint closes; never edit a past
 entry to make it look tidier — the record of what went wrong is the useful part.
 
+**Renumbering note (2026-07-24).** A Design system phase was inserted as Phase 5, moving
+Production readiness to Phase 6. Entries below were written before that change: every
+"Phase 5" they mention — the security review, observability hardening, CI, `scripts/init` —
+means **Phase 6, Production readiness**. Past entries are left unedited per the rule above.
+
 Each entry uses this structure:
 
     ## <Sprint name>
@@ -18,6 +23,128 @@ Each entry uses this structure:
 ---
 
 <!-- Entries begin below. Phase 1's entry is added when Phase 1 closes (Task 16). -->
+
+## Phase 5 — Design System & UI Foundation
+
+**Dates:** 2026-07-24 to 2026-07-25
+
+### Scope completed
+
+A lightweight, token-driven design system, applied to every screen built in Phases 1–4, plus
+a standard SaaS marketing site. `design/tokens.css` is the single canonical token source (a
+primitive layer of raw ramps/scales and a semantic layer components reference), synced by
+`scripts/sync-tokens.{sh,ps1}` into committed per-app copies (`frontend/src/styles/` and
+`website/src/styles/tokens.generated.css`) because `compose.yaml` gives each app its own
+Docker build context. Light and dark themes from a single semantic remap, with a no-flash
+pre-paint script and a shared `app-theme` localStorage key across the React app and the Astro
+site. Twenty-one React primitives in `frontend/src/design/` (Button, Field + form controls,
+Card, Alert, Badge, Spinner, Skeleton, EmptyState, Table with a mobile card-stack, Pagination,
+Modal, DropdownMenu, Tooltip, Tabs, Toast, AppShell) built as CSS Modules with keyboard/focus
+behaviour and unit tests, plus shared `useFocusTrap`/`useRovingFocus` hooks. Every Phase 1–4
+React screen restyled onto the primitives behind an `AuthenticatedLayout`/`AppShell`; a
+dev-only `/design` showcase excluded from production builds. A parallel set of `.astro`
+primitives + site chrome, the existing website pages restyled, blog/resources content
+collections with an RSS feed, and the standard marketing pages (features, about, contact, FAQ,
+privacy, terms, 404) with a replace-before-launch `LegalNotice`. Four gates: token drift,
+no-hardcoded-values, no-primitive-drift, and a 375×667 mobile-overflow Playwright project.
+`docs/design-system.md` with measured WCAG AA contrast for both themes. 521 backend tests, 170
+frontend tests; the cold-volume gate is green.
+
+### Decisions made
+
+- **Plain CSS + CSS Modules, not Tailwind** — tokens are CSS custom properties, enforceability
+  of "no hardcoded values" was decisive, and it works identically in React and Astro.
+- **Semantic tokens only in components; primitives never referenced directly** — this is what
+  makes a theme a remap and a rebrand a one-file edit, and it is gate-enforced.
+- **Generated per-app token copies, committed, with a drift gate** — rejected moving both
+  Docker build contexts to the repo root (drags `node_modules`/`.venv` into every image).
+- **Astro components duplicate rather than share the React primitives** — Astro can't import
+  React; duplication is bounded to ~8 small components and the shared token file keeps them
+  identical. The app stays visually neutral (system fonts, one accent); craft ambition went to
+  the marketing hero/type scale, no new font dependency.
+- **The default look is deliberately neutral** so a generated product overrides one token file
+  rather than undoing an imposed personality.
+
+### Problems encountered
+
+- **The primitive-drift gate was toothless in its first cut and would have rubber-stamped
+  incomplete restyling.** Its per-line regex matched a raw control only when the element name
+  and a delimiter shared one physical line, but the pages use multi-line JSX (`<input` alone,
+  attributes below). The scanner found 0 violations where 32 existed; only a review that ran
+  it over the real tree caught it. Reworked to match over full file content with a case-
+  sensitive lookahead (so `<Button>` primitives never trip `<button>`), proven by re-detecting
+  all 32.
+- **The no-hardcoded-values gate had a blind spot for motion durations.** A literal
+  `animation: spin 700ms` slipped through the first primitive because the scanner only checked
+  colours and the spacing/type scale, not `animation`/`transition`. Added `--duration-slow`/
+  `--duration-slower` tokens and a `literal-duration` gate rule.
+- **The AppShell mobile drawer's focus trap could strand keyboard users.** Opening the drawer
+  below 768px then crossing to desktop (rotation/resize/split-screen) left the trap active on
+  what had become a static rail — Tab couldn't reach the header or `<main>`. Fixed with a
+  `matchMedia('(min-width:768px)')` listener that force-closes the drawer on crossing.
+- **The mobile-overflow gate caught three real 375px bugs** that passed every unit and desktop
+  check: the `Table` card-stack kept UA `display:table`/`table-row-group` on `<table>`/`<tbody>`
+  while rows went to flex (worst offender a nowrap "Remove {email}" button), and two
+  untruncated identity strings (org name in `AppShell.brand`, account email in the header).
+  Fixed by scoping the table display to the breakpoint, a label-span ellipsis on `Button`, and
+  a responsive truncation cap with `title=` recovery on the account trigger.
+- **Two dark-theme contrast pairs were below WCAG AA** — text-on-accent (3.68:1) and
+  danger-text on danger-subtle (4.29:1). Fixed in `design/tokens.css` (`--accent` → the 600
+  ramp step, a new `--color-red-400` for `--danger-text`), both dark blocks — the
+  `prefers-color-scheme` media block AND the `[data-theme='dark']` explicit block — updated
+  together, and re-measured to ≥4.5.
+- **e2e host-load flakes worsened.** The mobile project doubles the spec count; under parallel
+  workers the documented Phase 3/4 flakes (identity `signed-in-as` auth race, notifications
+  register/webhook timing surfacing as a missing "Check your email" heading, a chromium health
+  timeout) recur. Each passes when the e2e is run serially (`--workers=1`); the heading selector
+  itself matches the AuthLayout DOM, confirming the failure is the register-step timing, not a
+  restyle regression.
+
+### Deferred work
+
+- **Overlay enter/exit motion** — Modal/DropdownMenu/Tooltip have no appearance transition. The
+  design direction wants purposeful ≤300ms motion but warns against decorative motion; left as
+  a deliberate restraint call.
+- **Icon-only Button touch-target width** — `Button size="sm"` guarantees a 44px min-height but
+  not min-width; icon-only uses (Modal close, Toast dismiss) can be under 44px wide. A
+  `min-width: var(--tap-target-min)` on `.button` would fix all at once but needs a mobile-gate
+  re-run to confirm it doesn't reintroduce overflow in tight rows.
+- **A `CheckboxGroup`/`RadioGroup` Field wrapper** — `Field`'s invalid-border styling only
+  reaches `.control`, not Checkbox/Radio; relevant only if a grouped-choice field is built.
+- **Pricing-page radio group** lacks a `<fieldset>`/`<legend>` for AT group context.
+
+### Technical debt
+
+- **One legitimate `design-token-exempt:` marker** — `reset.css`'s `prefers-reduced-motion`
+  kill-switch (`animation-duration: 0.01ms`) can't be a themed token (a true 0 skips
+  animation-end events). It is the only exemption in the tree and carries its reason inline.
+- **Breakpoint literals are repeated in `@media` queries** (CSS `@media` can't read `var()`),
+  so `--bp-*` are documentation/JS-only; a breakpoint change touches each media query site.
+- **e2e timeouts were bumped** on identity/notifications specs to accommodate this host's
+  ~17s `docker compose exec` latency (mirroring billing.spec's precedent) — an environmental
+  accommodation, not a code fix.
+
+### Lessons learned
+
+- **A source-scanning gate must be proven to FIRE on the real codebase, not just a planted
+  fixture.** Two of this phase's gates had blind spots (multi-line tags, motion durations) that
+  only surfaced when a reviewer ran them over the actual tree.
+- **"Responsive" and "asserted non-overflowing at 375px" are different claims.** The overflow
+  e2e earned its keep on the first run.
+- **Contrast is a measured correctness property.** Eyeballing a neutral palette missed two
+  sub-AA dark pairs.
+- **The per-task-then-whole-branch review cadence caught real defects** — the toothless gate,
+  the focus-trap resize bug, the sub-AA pairs, and a double-primary empty state were all found
+  in review, not by tests.
+
+### Recommended next steps
+
+Phase 6 (Production readiness) should: re-measure contrast if the palette is touched; point
+deployment/customization docs at `design/tokens.css` as the rebrand surface; assume any new
+"must come from config/format" gate has blind spots until adversarially tested; and revisit the
+deferred touch-target-width and overlay-motion items as part of a final polish pass. The
+Phase 1 `AllowAny` health endpoint and the Phase 2 invitation-squatting risk remain the
+explicit Phase 6 security-review items (see `AGENTS.md`).
 
 ## Phase 4 — Communications
 

@@ -68,6 +68,9 @@ export const createRole = (
 export const setRolePermissions = (slug: string, roleId: number, permissions: string[]): Promise<unknown> =>
   api.put(`/api/v1/orgs/${slug}/roles/${roleId}/`, { permissions })
 
+export const deleteRole = (slug: string, roleId: number): Promise<unknown> =>
+  api.del(`/api/v1/orgs/${slug}/roles/${roleId}/`)
+
 /**
  * The permission catalogue is a fixed, code-declared vocabulary rather than a
  * queryset, so it is not paginated. It is wrapped in a `permissions` key

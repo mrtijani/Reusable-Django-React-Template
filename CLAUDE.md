@@ -48,7 +48,8 @@ phase is current.
 2. **Identity and access** — authentication, user management, roles/permissions, protected APIs and frontend routes.
 3. **Billing** — plans, subscriptions, entitlements, payment records, Paystack integration, webhook processing.
 4. **Communications** — in-app notifications, email, user preferences, background delivery.
-5. **Production readiness** — health checks, logging, security review, deployment docs, performance review, validation against a real sample product.
+5. **Design system and UI foundation** — design tokens, light/dark themes, a primitive component library, a responsive app shell, the standard SaaS marketing site. One token file rebrands both apps.
+6. **Production readiness** — health checks, logging, security review, deployment docs, performance review, validation against a real sample product.
 
 ## Where things live
 

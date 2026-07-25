@@ -1,5 +1,7 @@
 ---
 import Base from '../layouts/Base.astro'
+import Button from '../components/Button.astro'
+import Container from '../components/Container.astro'
 
 // Resolved at build time from the environment; see .env.example. The website
 // only ever LINKS to the app — no authentication logic lives here, because the
@@ -7,16 +9,38 @@ import Base from '../layouts/Base.astro'
 const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173'
 ---
 
-<Base title="Create an account">
-  <main>
-    <h1>Create an account</h1>
-    <p>
-      Replace this page with the product's real sign-up pitch. It exists to prove the public site
-      hands off to the application cleanly.
-    </p>
-    <a href={`${appUrl}/register`} data-testid="register-link">Create your account</a>
-    <p>
-      Already have one? <a href={`${appUrl}/login`} data-testid="login-link">Sign in</a>
-    </p>
-  </main>
+<Base
+  title="Create an account"
+  description="Create an account in the application. Replace this page with the product's real sign-up pitch."
+>
+  <section class="entry">
+    <Container width="prose">
+      <h1>Create an account</h1>
+      <p class="lead">
+        Replace this page with the product's real sign-up pitch. It exists to prove the public
+        site hands off to the application cleanly.
+      </p>
+      <Button href={`${appUrl}/register`} data-testid="register-link">Create your account</Button>
+      <p class="alt">
+        Already have one? <a href={`${appUrl}/login`}>Sign in</a>
+      </p>
+    </Container>
+  </section>
 </Base>
+
+<style>
+  .entry {
+    padding-block: var(--space-16);
+    text-align: center;
+  }
+
+  .lead {
+    margin-block: var(--space-4) var(--space-6);
+    color: var(--text-muted);
+  }
+
+  .alt {
+    margin-block-start: var(--space-6);
+    color: var(--text-muted);
+  }
+</style>

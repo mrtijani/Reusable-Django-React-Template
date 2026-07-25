@@ -4,6 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Application</title>
+    <script>
+      (function () {
+        try {
+          var stored = window.localStorage.getItem('app-theme');
+          if (stored === 'light' || stored === 'dark') {
+            document.documentElement.setAttribute('data-theme', stored);
+          }
+        } catch (e) {
+          /* localStorage unavailable (private mode, blocked cookies): fall back to
+             the prefers-color-scheme media query already in tokens.css. */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

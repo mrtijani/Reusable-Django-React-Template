@@ -1,0 +1,42 @@
+---
+import Base from '../layouts/Base.astro'
+import Button from '../components/Button.astro'
+import Container from '../components/Container.astro'
+
+// Placeholder company narrative. A generated project replaces every sentence below with its
+// own story — this exists so the page isn't blank, not as copy worth keeping.
+---
+
+<Base
+  title="About"
+  description="Placeholder company narrative for the template. Replace this with the product's own story."
+>
+  <Container width="prose">
+    <article class="prose">
+      <h1>About us</h1>
+      <p>
+        This is placeholder copy. The paragraphs below describe a fictional team so the page has
+        something to look at — replace every sentence with the product's own story before launch.
+      </p>
+      <p>
+        We started building this because the tools we needed didn't exist yet, so we built them
+        ourselves. That's still true today, even though "we" and "this" are both placeholders.
+      </p>
+      <p>
+        The team is small, remote, and focused on shipping things people actually use rather than
+        things that look good in a pitch deck. Replace this paragraph with a real description of
+        who's behind the product.
+      </p>
+      <p>
+        Have questions about what we're building, or want to talk to us directly?
+      </p>
+      <Button href="/contact">Contact us</Button>
+    </article>
+  </Container>
+</Base>
+
+<style>
+  .prose {
+    padding-block: var(--space-12);
+  }
+</style>

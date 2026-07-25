@@ -1,0 +1,46 @@
+.region {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  left: var(--space-4);
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-size-sm);
+  pointer-events: auto;
+  background-color: var(--surface-overlay);
+  border: 1px solid var(--border-default);
+  border-left-width: var(--space-1);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.info {
+  border-left-color: var(--accent);
+}
+
+.success {
+  border-left-color: var(--success);
+}
+
+.danger {
+  border-left-color: var(--danger);
+}
+
+/* Literal repeats --bp-sm: pin to the corner once there is room. */
+@media (min-width: 640px) {
+  .region {
+    left: auto;
+    max-width: var(--layout-prose-max);
+  }
+}

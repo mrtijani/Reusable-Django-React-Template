@@ -157,6 +157,7 @@ services:
       context: ./frontend
     environment:
       VITE_API_BASE_URL: ${VITE_API_BASE_URL}
+      DESIGN_TOKENS_DIR: /design
     volumes:
       - ./frontend:/app
       # Anonymous volume protects the image's node_modules from the bind mount.
@@ -167,6 +168,11 @@ services:
       # thousands of files and the container dies with ENOMEM. Shadow it so the
       # container never sees the host store. `.pnpm-store/` is also gitignored.
       - /app/.pnpm-store
+      # The canonical token source lives outside this service's build context.
+      # Mounted read-only so the drift test can compare against it and so a local
+      # edit to design/tokens.css is picked up without a rebuild. The committed
+      # generated copy is what the IMAGE build uses; this mount is dev-only.
+      - ./design:/design:ro
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
@@ -198,6 +204,11 @@ services:
       # See the frontend service: shadow any host-created pnpm store so the
       # dev-server file watcher never tries to watch it.
       - /app/.pnpm-store
+      # The canonical token source lives outside this service's build context.
+      # Mounted read-only so a local edit to design/tokens.css is picked up
+      # without a rebuild. The committed generated copy is what the IMAGE
+      # build uses; this mount is dev-only.
+      - ./design:/design:ro
     ports:
       - "127.0.0.1:${WEBSITE_PORT:-4321}:4321"
 

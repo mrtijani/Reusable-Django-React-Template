@@ -83,7 +83,11 @@ describe('MemberListPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('member-11')).toHaveTextContent('friend@example.com')
     })
-    expect(screen.getByTestId('member-11')).toHaveTextContent('invited')
+    // The pending-invite status now renders as a Badge with sentence-case copy
+    // ("Invited") rather than the raw enum value ("invited") — a presentation
+    // change from adopting the design system's Badge primitive, not a dropped
+    // selector.
+    expect(screen.getByTestId('member-11')).toHaveTextContent('Invited')
     expect(screen.getByTestId('member-10')).toHaveTextContent('Owner')
   })
 
@@ -100,11 +104,19 @@ describe('MemberListPage', () => {
     renderMembers(['org.members.view', 'org.members.invite'])
     const post = vi.spyOn(client.api, 'post').mockResolvedValue({})
 
+    // The invite form now lives in a Modal opened from the page's primary
+    // action, rather than being rendered inline — a genuine behaviour change
+    // from the design-system conversion, so the test opens it explicitly.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Invite a member' })).toBeInTheDocument()
+    })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Invite a member' }))
+
     await waitFor(() => {
       expect(screen.getByLabelText('Invite by email')).toBeInTheDocument()
     })
 
-    const user = userEvent.setup()
     await user.type(screen.getByLabelText('Invite by email'), 'new@example.com')
     await user.click(screen.getByRole('button', { name: 'Send invitation' }))
 
