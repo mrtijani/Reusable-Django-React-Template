@@ -48,6 +48,7 @@
   --color-accent-900: #1e3a8a;
 
   --color-red-50: #fef2f2;
+  --color-red-400: #f87171;
   --color-red-500: #ef4444;
   --color-red-600: #dc2626;
   --color-red-700: #b91c1c;
@@ -192,15 +193,20 @@
     --border-default: var(--color-gray-700);
     --border-strong: var(--color-gray-600);
 
-    --accent: var(--color-accent-500);
-    --accent-hover: var(--color-accent-400);
+    /* accent-600 (not 500): text-on-accent (white) on accent needs 4.5:1 for the
+       primary button label; 500 only measured 3.68:1 (docs/design-system.md
+       Accessibility table). */
+    --accent: var(--color-accent-600);
+    --accent-hover: var(--color-accent-500);
     --accent-subtle: var(--color-accent-900);
     --accent-text: var(--color-accent-200);
 
     --danger: var(--color-red-500);
     --danger-hover: var(--color-red-600);
     --danger-subtle: var(--color-red-950);
-    --danger-text: var(--color-red-500);
+    /* red-400 (not 500): danger-text on danger-subtle needs 4.5:1; 500 only
+       measured 4.29:1 (docs/design-system.md Accessibility table). */
+    --danger-text: var(--color-red-400);
 
     --success: var(--color-green-600);
     --success-subtle: var(--color-green-950);
@@ -237,15 +243,15 @@
   --border-default: var(--color-gray-700);
   --border-strong: var(--color-gray-600);
 
-  --accent: var(--color-accent-500);
-  --accent-hover: var(--color-accent-400);
+  --accent: var(--color-accent-600);
+  --accent-hover: var(--color-accent-500);
   --accent-subtle: var(--color-accent-900);
   --accent-text: var(--color-accent-200);
 
   --danger: var(--color-red-500);
   --danger-hover: var(--color-red-600);
   --danger-subtle: var(--color-red-950);
-  --danger-text: var(--color-red-500);
+  --danger-text: var(--color-red-400);
 
   --success: var(--color-green-600);
   --success-subtle: var(--color-green-950);
