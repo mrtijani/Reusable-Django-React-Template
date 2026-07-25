@@ -1,0 +1,34 @@
+---
+interface Props {
+  title?: string
+  href?: string
+}
+const { title, href } = Astro.props
+const Tag = href ? 'a' : 'div'
+---
+
+<Tag href={href} class="card">
+  {title && <h3 class="title">{title}</h3>}
+  <slot />
+</Tag>
+
+<style>
+  .card {
+    display: block;
+    padding: var(--space-5);
+    color: inherit;
+    text-decoration: none;
+    background-color: var(--surface-raised);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+  }
+
+  a.card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+  }
+
+  .title {
+    margin-bottom: var(--space-2);
+  }
+</style>

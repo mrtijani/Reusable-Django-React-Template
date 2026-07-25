@@ -1,0 +1,102 @@
+---
+import Button from './Button.astro'
+import Container from './Container.astro'
+import ThemeToggle from './ThemeToggle.astro'
+
+const links = [
+  { href: '/features', label: 'Features' },
+  { href: '/pricing', label: 'Pricing' },
+  { href: '/blog', label: 'Blog' },
+  { href: '/resources', label: 'Resources' },
+]
+
+const path = Astro.url.pathname
+---
+
+<header class="header">
+  <Container>
+    <div class="bar">
+      <a href="/" class="brand">Project Template</a>
+
+      <nav class="nav" aria-label="Primary">
+        {
+          links.map((link) => (
+            <a
+              href={link.href}
+              aria-current={path === link.href || path.startsWith(link.href + '/') ? 'page' : undefined}
+            >
+              {link.label}
+            </a>
+          ))
+        }
+      </nav>
+
+      <div class="actions">
+        <ThemeToggle />
+        <Button href="/login" variant="secondary" size="sm" data-testid="login-entry">Sign in</Button>
+        <Button href="/register" size="sm" data-testid="register-entry">Get started</Button>
+      </div>
+    </div>
+  </Container>
+</header>
+
+<style>
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background-color: var(--surface-raised);
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: center;
+    padding-block: var(--space-3);
+  }
+
+  .brand {
+    font-weight: var(--font-weight-semibold);
+    color: var(--text-primary);
+    text-decoration: none;
+  }
+
+  .nav {
+    display: flex;
+    gap: var(--space-4);
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    font-size: var(--font-size-sm);
+  }
+
+  .nav a {
+    padding-block: var(--space-2);
+    color: var(--text-muted);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .nav a[aria-current='page'] {
+    color: var(--accent-text);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    margin-left: auto;
+  }
+
+  /* Literal repeats --bp-md: the nav rejoins the bar once there is room. */
+  @media (min-width: 768px) {
+    .nav {
+      order: 0;
+      width: auto;
+      margin-left: var(--space-6);
+      overflow-x: visible;
+    }
+  }
+</style>

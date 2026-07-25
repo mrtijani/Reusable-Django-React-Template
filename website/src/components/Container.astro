@@ -1,0 +1,33 @@
+---
+interface Props {
+  width?: 'content' | 'prose'
+}
+const { width = 'content' } = Astro.props
+---
+
+<div class:list={['container', width]}>
+  <slot />
+</div>
+
+<style>
+  .container {
+    width: 100%;
+    padding-inline: var(--space-4);
+    margin-inline: auto;
+  }
+
+  .content {
+    max-width: var(--layout-content-max);
+  }
+
+  .prose {
+    max-width: var(--layout-prose-max);
+  }
+
+  /* Literal repeats --bp-md. */
+  @media (min-width: 768px) {
+    .container {
+      padding-inline: var(--space-6);
+    }
+  }
+</style>

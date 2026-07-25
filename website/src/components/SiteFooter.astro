@@ -1,0 +1,104 @@
+---
+import Container from './Container.astro'
+
+const columns = [
+  {
+    heading: 'Product',
+    links: [
+      { href: '/features', label: 'Features' },
+      { href: '/pricing', label: 'Pricing' },
+    ],
+  },
+  {
+    heading: 'Resources',
+    links: [
+      { href: '/blog', label: 'Blog' },
+      { href: '/resources', label: 'Resources' },
+      { href: '/faq', label: 'FAQ' },
+      { href: '/rss.xml', label: 'RSS' },
+    ],
+  },
+  {
+    heading: 'Company',
+    links: [
+      { href: '/about', label: 'About' },
+      { href: '/contact', label: 'Contact' },
+    ],
+  },
+  {
+    heading: 'Legal',
+    links: [
+      { href: '/privacy', label: 'Privacy' },
+      { href: '/terms', label: 'Terms' },
+    ],
+  },
+]
+
+const year = new Date().getFullYear()
+---
+
+<footer class="footer">
+  <Container>
+    <div class="columns">
+      {
+        columns.map((column) => (
+          <div>
+            <h2 class="heading">{column.heading}</h2>
+            <ul>
+              {column.links.map((link) => (
+                <li>
+                  <a href={link.href}>{link.label}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </div>
+    <p class="legal">© {year} Project Template. Replace this with the product's own details.</p>
+  </Container>
+</footer>
+
+<style>
+  .footer {
+    padding-block: var(--space-12) var(--space-8);
+    margin-top: var(--space-16);
+    background-color: var(--surface-sunken);
+    border-top: 1px solid var(--border-default);
+  }
+
+  .columns {
+    display: grid;
+    gap: var(--space-8);
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  }
+
+  .heading {
+    margin-bottom: var(--space-3);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    list-style: none;
+  }
+
+  a {
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+
+  a:hover {
+    color: var(--text-primary);
+  }
+
+  .legal {
+    margin-top: var(--space-10);
+    font-size: var(--font-size-xs);
+    color: var(--text-muted);
+  }
+</style>
